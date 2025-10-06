@@ -30,7 +30,7 @@ export function useSceneManager(
   containerRef: RefObject<HTMLDivElement>
 ): SceneManager | null {
   const [manager, setManager] = useState<SceneManager | null>(null);
-  const resizeTimeoutRef = useRef<NodeJS.Timeout>();
+  const resizeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // Initialize manager when container is available
   useEffect(() => {
@@ -66,6 +66,7 @@ export function useSceneManager(
           const height = containerRef.current.clientHeight;
           manager.resize(width, height);
         }
+        resizeTimeoutRef.current = null;
       }, 100); // 100ms debounce
     };
 

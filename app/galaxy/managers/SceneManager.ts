@@ -96,9 +96,15 @@ export class SceneManager {
     // Configure controls
     controls.enableDamping = true;
     controls.dampingFactor = 0.05;
-    controls.minDistance = 50;
-    controls.maxDistance = 2000;
-    controls.maxPolarAngle = Math.PI;
+    // Some OrbitControls typings may omit these; set if present
+    const c = controls as unknown as {
+      minDistance?: number;
+      maxDistance?: number;
+      maxPolarAngle?: number;
+    };
+    if (typeof c.minDistance === 'number') c.minDistance = 50;
+    if (typeof c.maxDistance === 'number') c.maxDistance = 2000;
+    if (typeof c.maxPolarAngle === 'number') c.maxPolarAngle = Math.PI;
 
     return controls;
   }

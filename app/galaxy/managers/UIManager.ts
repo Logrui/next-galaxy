@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { Panel } from '../ui/base/Panel';
 import { GalaxyStateManager } from './GalaxyStateManager';
 import { SceneManager } from './SceneManager';

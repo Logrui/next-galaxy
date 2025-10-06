@@ -2,19 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
-import GUI from 'lil-gui';
-import { random } from 'canvas-sketch-util';
 import { fragmentSource, vertexSource } from './shaders';
 import { CAMERA_PRESETS } from './location_presets';
 import { createCameraAnimator, CameraAnimator } from './camera_animator';
-import { getGeometryForPhase } from './presets';
 import { createUniforms } from './core/createUniforms';
 import { createMaterial } from './core/createMaterial';
 import { createPointCloud } from './core/createPointCloud';
 import { createDebugGUI } from './core/createDebugGUI';
 import { ParticleSystemState } from './types';
+import type { PathMode } from './ui/PathPanel';
 
 // Manager system imports
 import { useGalaxyStateManager } from './hooks/useGalaxyStateManager';
@@ -131,8 +128,9 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
       camera.position.set(preset.position.x, preset.position.y, preset.position.z);
       controls.target.set(preset.target.x, preset.target.y, preset.target.z);
       controls.update();
-      if (typeof (controls as any).saveState === 'function') {
-        (controls as any).saveState();
+      const maybeSave = (controls as unknown as { saveState?: () => void }).saveState;
+      if (typeof maybeSave === 'function') {
+        maybeSave();
       }
     };
 
@@ -206,8 +204,8 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
     uiManager.addPanel('phase', phasePanel);
 
     const pathPanel = new PathPanel(el, {
-      getMode: () => uniforms.toPathMode.value as any,
-      setMode: (m, duration = 1400) => {
+      getMode: () => uniforms.toPathMode.value as PathMode,
+      setMode: (m: PathMode, duration = 1400) => {
         // Path transition with fromPath/toPath logic (matches original animatePathTransition)
         const startMode = uniforms.toPathMode.value;
         if (startMode === m) return; // Already at target mode
@@ -245,8 +243,8 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
     const statusPanel = new StatusPanel(el, {
       getPhaseMix: () => uniforms.phaseMix.value,
       getDyingMix: () => uniforms.dyingMix.value,
-      getFromPath: () => uniforms.fromPathMode.value as any,
-      getToPath: () => uniforms.toPathMode.value as any,
+      getFromPath: () => uniforms.fromPathMode.value as PathMode,
+      getToPath: () => uniforms.toPathMode.value as PathMode,
       getPathMix: () => uniforms.pathMix.value,
     });
     uiManager.addPanel('status', statusPanel);
@@ -348,21 +346,9 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
   // 0s   : Dying Star phase (dyingMix=1), Vortex path (mode 4), camera Close Up preset
   // 3s   : Begin transition to Galaxy (phaseMix->0) & path Vortex -> Spiral
   // 6s   : Final to Galaxy base (mode 0), remain at Overview
-    function seqAnimateNumber(ref:{ value:number }, target:number, duration:number, ease:(t:number)=>number){
-      const startVal = ref.value; if(Math.abs(startVal-target)<0.0001) return;
-      const t0 = performance.now();
-      function step(now:number){
-        const t = Math.min(1,(now-t0)/duration); ref.value = startVal + (target-startVal)*ease(t);
-        if(t<1) requestAnimationFrame(step);
-      }
-      requestAnimationFrame(step);
-    }
-    const easeInOutCubic = (t:number)=> t<0.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
-    const easeSmooth = (t:number)=> t*t*(3-2*t);
-
-    const ENABLE_INTRO_SEQUENCE = true; // cinematic intro enabled
-
-    if(ENABLE_INTRO_SEQUENCE){
+    // Removed legacy numeric tween helper; transitions handled by ParameterManager
+  // Intro cinematic enabled
+  if(ENABLE_INTRO_SEQUENCE){
       // Set initial dramatic state (Dying Star + Vortex) BEFORE first frame renders
       uniforms.phaseMix.value = 1.0; // Nebula side
       uniforms.dyingMix.value = 1.0; // Fully collapsed / dying effect
@@ -478,43 +464,7 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
     startIntroFnRef.current = startIntro;
   // Defer startIntro until after core textures/loop ready and Begin clicked
 
-    // Legacy fade (still available for other UI fades)
-    function animateFade(from: number, to: number, duration = 800) {
-      const start = performance.now();
-      function step(now: number) {
-        const t = Math.min(1, (now - start) / duration);
-        const eased = t * t * (3 - 2 * t);
-        uniforms.fade.value = from + (to - from) * eased;
-        if (t < 1) requestAnimationFrame(step);
-      }
-      requestAnimationFrame(step);
-    }
-    function animatePhase(target: number, duration = 1400) {
-      const startVal = uniforms.phaseMix?.value ?? 1.0;
-      if (!uniforms.phaseMix) return;
-      if (Math.abs(startVal - target) < 0.0001) return;
-      const startTime = performance.now();
-      function step(now: number) {
-        const t = Math.min(1, (now - startTime) / duration);
-  const eased = t < 0.5 ? 4.0 * t * t * t : 1.0 - Math.pow(-2.0 * t + 2.0, 3.0)/2.0;
-        uniforms.phaseMix.value = startVal + (target - startVal) * eased;
-        if (t < 1) requestAnimationFrame(step);
-      }
-      requestAnimationFrame(step);
-    }
-    function animateDying(target: number, duration = 1600) {
-      const startVal = uniforms.dyingMix?.value ?? 0.0;
-      if (!uniforms.dyingMix) return;
-      if (Math.abs(startVal - target) < 0.0001) return;
-      const startTime = performance.now();
-      function step(now: number) {
-        const t = Math.min(1, (now - startTime) / duration);
-        const eased = t * t * (3.0 - 2.0 * t);
-        uniforms.dyingMix.value = startVal + (target - startVal) * eased;
-        if (t < 1) requestAnimationFrame(step);
-      }
-      requestAnimationFrame(step);
-    }
+  // Legacy helpers (animateFade/animatePhase/animateDying) removed: replaced by ParameterManager transitions
 
   // Initialize phase panel visual state to Galaxy (prevent unwanted nebula morph)
   phasePanel.setPhase('galaxy');
@@ -544,7 +494,7 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
         el.removeChild(overlay);
       }
     };
-  }, [isClient, tryStartIntro]);
+  }, [isClient, tryStartIntro, stateManager]);
 
   if (!isClient) {
     return <div style={{ width: '100%', height: '100vh', background: '#000' }} />;
