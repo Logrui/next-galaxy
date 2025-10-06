@@ -1,5 +1,5 @@
 import { Panel } from './base/Panel';
-import { PathMode, PATH_LABELS } from './createPathPanel';
+import { PathMode, PATH_LABELS } from './pathModes';
 
 interface StatusPanelOptions {
   getPhaseMix(): number; // 1 = Nebula, 0 = Galaxy
