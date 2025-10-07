@@ -36,9 +36,7 @@ export class PresetButtonsPanel extends Panel {
 
   protected setupStyles(): void {
     super.setupStyles();
-    // Left side, below CameraInfoPanel
-    this.element.style.top = '200px';
-    this.element.style.left = '20px';
+    // Let LayoutManager control positioning/sizing; keep width and typography
     this.element.style.minWidth = '240px';
     this.element.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif";
     this.element.style.fontSize = '12px';

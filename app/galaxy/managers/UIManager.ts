@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { Panel } from '../ui/base/Panel';
+import { LayoutManager } from '../ui/layout/LayoutManager';
+import type { LayoutConfig } from '../ui/layout/types';
 import { GalaxyStateManager } from './GalaxyStateManager';
 import { SceneManager } from './SceneManager';
 
@@ -12,6 +14,7 @@ export class UIManager {
   private panels: Map<string, Panel> = new Map();
   private stateManager: GalaxyStateManager;
   private sceneManager: SceneManager;
+  private layoutManager: LayoutManager;
 
   constructor(
     container: HTMLElement,
@@ -21,6 +24,7 @@ export class UIManager {
     this.container = container;
     this.stateManager = stateManager;
     this.sceneManager = sceneManager;
+    this.layoutManager = new LayoutManager(container);
   }
 
   /**
@@ -29,13 +33,16 @@ export class UIManager {
    * @param panel Panel instance (must extend Panel base class).
    * @throws Error if panel ID already exists.
    */
-  addPanel(id: string, panel: Panel): void {
+  addPanel(id: string, panel: Panel, layout?: LayoutConfig): void {
     if (this.panels.has(id)) {
       console.warn(`[UIManager] Panel with ID "${id}" already exists. Removing old panel.`);
       this.removePanel(id);
     }
 
     this.panels.set(id, panel);
+    if (layout) {
+      this.layoutManager.registerPanel(id, panel, layout);
+    }
     
     // Sync initial visibility state with state manager
     const currentState = this.stateManager.getState();
@@ -54,6 +61,7 @@ export class UIManager {
   removePanel(id: string): void {
     const panel = this.panels.get(id);
     if (panel) {
+      this.layoutManager.removePanel(id);
       panel.destroy();
       this.panels.delete(id);
       this.stateManager.setUIPanelVisibility(id, false);
@@ -69,6 +77,7 @@ export class UIManager {
     if (panel) {
       panel.show();
       this.stateManager.setUIPanelVisibility(id, true);
+      this.layoutManager.relayout();
     } else {
       console.warn(`[UIManager] Attempted to show non-existent panel: "${id}"`);
     }
@@ -83,6 +92,7 @@ export class UIManager {
     if (panel) {
       panel.hide();
       this.stateManager.setUIPanelVisibility(id, false);
+      this.layoutManager.relayout();
     } else {
       console.warn(`[UIManager] Attempted to hide non-existent panel: "${id}"`);
     }
@@ -163,8 +173,16 @@ export class UIManager {
    */
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   updatePanelPositions(_camera: THREE.Camera): void {
-    // Future implementation for camera-relative positioning
-    // For now, panels use fixed positioning
+    // Delegate to layout manager in case container size changed
+    this.layoutManager.relayout();
+  }
+
+  /**
+   * Updates the layout configuration for a specific panel and reapplies positions.
+   */
+  updatePanelLayout(id: string, layout: Partial<LayoutConfig>): void {
+    this.layoutManager.updateLayout(id, layout);
+    this.layoutManager.relayout();
   }
 
   /**

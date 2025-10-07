@@ -18,8 +18,8 @@ export interface CameraPreset {
 export const CAMERA_PRESETS: CameraPreset[] = [
   {
     name: "Overview",
-    position: { x: 59.3, y: 196, z: 355 },
-    target: { x: 0, y: 0, z: 0 },
+    position: { x: -122.1, y: 246.1, z: 390.5 },
+    target: { x: -11.5, y: -40.9, z: 28.9 },
     description: "Default elevated overview of the galaxy"
   },
   {

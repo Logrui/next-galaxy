@@ -29,6 +29,9 @@ import { StatusPanel } from './ui/StatusPanel';
 import { PathPanel } from './ui/PathPanel';
 
 const ENABLE_INTRO_SEQUENCE = true;
+// Scenes
+import { Intro } from './scenes/Intro';
+import type { SceneContext } from './scenes/Scene';
 
 interface GalaxyCanvasProps {
   loadingParticleState?: ParticleSystemState;
@@ -42,6 +45,9 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
   const introReadyRef = useRef(false);
   const introTriggeredRef = useRef(false);
   const startIntroFnRef = useRef<() => void>(() => {});
+  const currentSceneRef = useRef<{ stop: () => void; dispose: () => void } | null>(null);
+  const currentSceneNameRef = useRef<string>('Loading');
+  const currentPresetNameRef = useRef<string | null>(null);
   // Guard to avoid double init in React 18 StrictMode dev (mount -> unmount -> remount)
   const didInitRef = useRef(false);
 
@@ -96,12 +102,18 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
     // Configure renderer for galaxy scene
     renderer.autoClear = false;
 
-    // Apply Start preset if available, otherwise fall back to previous default
+    // Apply Start preset if available, otherwise fall back to Overview
     const startPreset = CAMERA_PRESETS.find(p => p.name === 'Start');
+    const overviewPresetForInit = CAMERA_PRESETS.find(p => p.name === 'Overview');
     if (startPreset) {
       camera.position.set(startPreset.position.x, startPreset.position.y, startPreset.position.z);
+      currentPresetNameRef.current = startPreset.name;
+    } else if (overviewPresetForInit) {
+      camera.position.set(overviewPresetForInit.position.x, overviewPresetForInit.position.y, overviewPresetForInit.position.z);
+      currentPresetNameRef.current = overviewPresetForInit.name;
     } else {
-      camera.position.set(59.3, 196, 355);
+      camera.position.set(-122.1, 246.1, 390.5);
+      currentPresetNameRef.current = null;
     }
 
     // Initialize camera animator
@@ -128,10 +140,19 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
       camera.position.set(preset.position.x, preset.position.y, preset.position.z);
       controls.target.set(preset.target.x, preset.target.y, preset.target.z);
       controls.update();
-      const maybeSave = (controls as unknown as { saveState?: () => void }).saveState;
-      if (typeof maybeSave === 'function') {
-        maybeSave();
+      
+      // Safely call saveState if available (wrapped in try-catch for initialization issues)
+      try {
+        const maybeSave = (controls as unknown as { saveState?: () => void }).saveState;
+        if (typeof maybeSave === 'function') {
+          maybeSave();
+        }
+      } catch (e) {
+        // Ignore saveState errors during initialization
       }
+      
+      // Update current preset tracker
+      currentPresetNameRef.current = preset.name;
     };
 
     // Uniforms & material
@@ -166,8 +187,8 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
     scene.add(invisiblePlane);
 
     // Debug GUI (closed by default to avoid overlapping custom panels)
-    const { gui, settings, dispose: disposeGUI } = createDebugGUI({ uniforms, camera, controls });
-    gui.close(); // Close by default, can be reopened via the toggle button
+  const { gui, settings, dispose: disposeGUI } = createDebugGUI({ uniforms, camera, controls });
+  gui.open(); // Open by default so controls are visible on load
 
     // Initialize ParameterManager (NEW - manages shader parameters with GSAP transitions)
     const parameterManager = new ParameterManager(uniforms, stateManager);
@@ -186,10 +207,24 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
     // Create and register all panels (NEW - using Panel base class)
     // IMPORTANT: Create panels BEFORE texture loading so they're available in renderCallback
     const cameraInfoPanel = new CameraInfoPanel(el);
-    uiManager.addPanel('cameraInfo', cameraInfoPanel);
+    uiManager.addPanel('cameraInfo', cameraInfoPanel, {
+      dock: 'top-left', offsetX: 20, offsetY: 20, minWidth: 200, order: 0, stackGroup: 'left-top', gap: 20
+    });
 
     const presetButtonsPanel = new PresetButtonsPanel(el, cameraAnimator);
-    uiManager.addPanel('presetButtons', presetButtonsPanel);
+    // Override preset buttons to track current preset
+    const originalButtons = presetButtonsPanel['buttons'];
+    if (originalButtons) {
+      originalButtons.forEach((btn: HTMLButtonElement) => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.dataset.preset || '0', 10);
+          currentPresetNameRef.current = CAMERA_PRESETS[idx].name;
+        });
+      });
+    }
+    uiManager.addPanel('presetButtons', presetButtonsPanel, {
+      dock: 'top-left', offsetX: 20, offsetY: 20, minWidth: 240, order: 1, stackGroup: 'left-top', gap: 20
+    });
 
     const phasePanel = new PhasePanel(el, {
       getPhaseMix: () => uniforms.phaseMix.value,
@@ -201,7 +236,9 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
         parameterManager.transitionToParameters({ dyingMix: target }, duration);
       },
     });
-    uiManager.addPanel('phase', phasePanel);
+    uiManager.addPanel('phase', phasePanel, {
+      dock: 'top-left', offsetX: 20, offsetY: 20, minWidth: 420, maxWidth: 420, order: 0, stackGroup: 'left-top', gap: 20
+    });
 
     const pathPanel = new PathPanel(el, {
       getMode: () => uniforms.toPathMode.value as PathMode,
@@ -238,7 +275,9 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
         requestAnimationFrame(animatePathMix);
       },
     });
-    uiManager.addPanel('path', pathPanel);
+    uiManager.addPanel('path', pathPanel, {
+      dock: 'top-left', offsetX: 20, offsetY: 20, minWidth: 340, order: 2, stackGroup: 'left-top', gap: 20
+    });
 
     const statusPanel = new StatusPanel(el, {
       getPhaseMix: () => uniforms.phaseMix.value,
@@ -246,8 +285,12 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
       getFromPath: () => uniforms.fromPathMode.value as PathMode,
       getToPath: () => uniforms.toPathMode.value as PathMode,
       getPathMix: () => uniforms.pathMix.value,
+      getCurrentPresetName: () => currentPresetNameRef.current,
+      getCurrentScene: () => currentSceneNameRef.current,
     });
-    uiManager.addPanel('status', statusPanel);
+    uiManager.addPanel('status', statusPanel, {
+      dock: 'top-center', offsetY: 20, minWidth: 260, order: 0, stackGroup: 'top-center', gap: 16
+    });
 
     // Show all panels
     uiManager.showPanel('cameraInfo');
@@ -255,6 +298,42 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
     uiManager.showPanel('phase');
     uiManager.showPanel('path');
     uiManager.showPanel('status');
+    
+    // Force initial panel updates
+    cameraInfoPanel.update({ camera, controls });
+    statusPanel.update({});
+    phasePanel.update({});
+    pathPanel.update({});
+
+    // Helper to check if camera is close to a preset
+    const isCameraAtPreset = (presetName: string | null): boolean => {
+      if (!presetName) return false;
+      const preset = CAMERA_PRESETS.find(p => p.name === presetName);
+      if (!preset) return false;
+      
+      const positionDiff = camera.position.distanceTo(new THREE.Vector3(preset.position.x, preset.position.y, preset.position.z));
+      const targetDiff = controls.target.distanceTo(new THREE.Vector3(preset.target.x, preset.target.y, preset.target.z));
+      
+      // Threshold: within 5 units is considered "at preset"
+      return positionDiff < 5 && targetDiff < 5;
+    };
+
+    // Always keep UI panels in sync with live values, independent of asset loading
+    const removeUIPanelsUpdate = animationManager.addFrameCallback(() => {
+      controls.update();
+      
+      // Detect free camera movement
+      if (currentPresetNameRef.current && !cameraAnimator.isAnimating()) {
+        if (!isCameraAtPreset(currentPresetNameRef.current)) {
+          currentPresetNameRef.current = null; // Switch to free camera
+        }
+      }
+      
+      cameraInfoPanel.update({ camera, controls });
+      statusPanel.update({});
+      phasePanel.update({});
+      pathPanel.update({});
+    });
 
     // Textures from Next public/
     const loader = new THREE.TextureLoader();
@@ -276,31 +355,11 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
       material.uniforms.posTex.value = texture;
       
       // Register animation callbacks (NEW - replaces createAnimationLoop)
-      let frameCount = 0;
       const renderCallback = (deltaTime: number) => {
-        // Update controls
-        controls.update();
-        
-        // Update camera info panel
-        cameraInfoPanel.update({ camera, controls });
-        
-        // Update status panel (doesn't use data param, reads from options)
-        statusPanel.update({});
-        
-        // Debug: Log panel updates every 120 frames (~2 seconds)
-        if (frameCount % 120 === 0) {
-          console.log('[Panels] Camera:', camera.position.toArray(), 'Target:', controls.target.toArray());
-          console.log('[Panels] Phase:', uniforms.phaseMix.value, 'Dying:', uniforms.dyingMix.value);
-          console.log('[Panels] Path from/to/mix:', uniforms.fromPathMode.value, uniforms.toPathMode.value, uniforms.pathMix.value);
-        }
+        // Controls + panel updates handled by UI frame callback above
         
         // Update uniforms time (FIXED: use constant 0.05 per frame like original)
         uniforms.time.value += 0.05;
-        
-        // Debug logging every 60 frames (~1 second)
-        if (frameCount++ % 60 === 0) {
-          console.log('[RenderLoop] Frame:', frameCount, 'Time:', uniforms.time.value.toFixed(2), 'DeltaTime:', deltaTime.toFixed(4));
-        }
         
         // Sync debug GUI settings to uniforms (FIXED: restore GUI sync)
         uniforms.fdAlpha.value = settings.fdAlpha;
@@ -332,7 +391,7 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
       animationManager.addFrameCallback(renderCallback);
       
       introReadyRef.current = true;
-      if(ENABLE_INTRO_SEQUENCE){
+      if (ENABLE_INTRO_SEQUENCE) {
         tryStartIntro();
       }
     });
@@ -342,129 +401,36 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
     // NOTE: Panel lifecycle is now handled by UIManager
     // NOTE: Panels are created early (before texture loading) so they're available in renderCallback
 
-  // Intro cinematic sequence:
-  // 0s   : Dying Star phase (dyingMix=1), Vortex path (mode 4), camera Close Up preset
-  // 3s   : Begin transition to Galaxy (phaseMix->0) & path Vortex -> Spiral
-  // 6s   : Final to Galaxy base (mode 0), remain at Overview
-    // Removed legacy numeric tween helper; transitions handled by ParameterManager
-  // Intro cinematic enabled
-  if(ENABLE_INTRO_SEQUENCE){
-      // Set initial dramatic state (Dying Star + Vortex) BEFORE first frame renders
-      uniforms.phaseMix.value = 1.0; // Nebula side
-      uniforms.dyingMix.value = 1.0; // Fully collapsed / dying effect
-      uniforms.extraPathMode.value = 4; // Vortex
-      uniforms.fromPathMode.value = 4;
-      uniforms.toPathMode.value = 4;
-      uniforms.pathMix.value = 1.0;
-      // Start camera at Close Up position immediately (no initial Overview flash)
-      if(closeUpPreset){
-        camera.position.set(closeUpPreset.position.x, closeUpPreset.position.y, closeUpPreset.position.z);
-        controls.target.set(closeUpPreset.target.x, closeUpPreset.target.y, closeUpPreset.target.z);
-        controls.update();
-      }
-    } else {
-      // Baseline final/default state (when intro disabled): Galaxy + Base Path + Overview.
-      uniforms.phaseMix.value = 0.0; // Galaxy
-      uniforms.dyingMix.value = 0.0; // Not dying
-      uniforms.extraPathMode.value = 0; // Base path
-      uniforms.fromPathMode.value = 0;
-      uniforms.toPathMode.value = 0;
-      uniforms.pathMix.value = 1.0;
-      if(overviewPreset){
-        camera.position.set(overviewPreset.position.x, overviewPreset.position.y, overviewPreset.position.z);
-        controls.target.set(overviewPreset.target.x, overviewPreset.target.y, overviewPreset.target.z);
-        controls.update();
-      }
-    }
-
-    // Minimal black overlay that fades out automatically (no text)
-    const overlay = document.createElement('div');
-    overlay.style.cssText = `position:absolute; inset:0; background:#000; z-index:1500; opacity:0; transition:opacity 1.5s ease; pointer-events:none; display:none;`;
-    el.appendChild(overlay);
-    function revealSceneWithOverlayFade(){
-      overlay.style.display = 'block';
-      overlay.style.opacity = '1';
-      requestAnimationFrame(()=>{
-        overlay.style.opacity = '0';
-      });
-      setTimeout(()=>{ if(el && overlay.parentElement===el) el.removeChild(overlay); }, 1600);
-    }
-
-    function startIntro(){
-      console.log('[Intro] Starting intro sequence. Initial camera position:', camera.position.toArray());
-      // Camera refine (animate into exact Close Up framing if preset defined)
-      if(closeUpPreset){ cameraAnimator.animateToPreset(closeUpPreset, { duration: 0.8, ease:'power2.inOut' }).catch(()=>{}); }
-      // Hold initial dramatic state fully for 6s, then transition to Spiral/Galaxy
-      setTimeout(()=>{
-        // Boundary 1 (t=6s): start transitions to middle state
-        // Use ParameterManager for smooth transitions (replaces seqAnimateNumber)
-        parameterManager.transitionToParameters({ dyingMix: 0.0 }, 600);
-        parameterManager.transitionToParameters({ phaseMix: 0.0 }, 600);
-        // Vortex -> Spiral path transition (800ms duration)
-        pathPanel.setMode(1, 800);
-        // Camera begins long 6s pull-out toward Overview (finishes at t≈12s)
-        if(overviewPreset){
-          console.log('[Intro] Begin 6s camera pull to Overview preset');
-          const startPos = camera.position.clone();
-          const startTarget = controls.target.clone();
-          const endPos = new THREE.Vector3(overviewPreset.position.x, overviewPreset.position.y, overviewPreset.position.z);
-          const endTarget = new THREE.Vector3(overviewPreset.target.x, overviewPreset.target.y, overviewPreset.target.z);
-          let fallbackTriggered = false;
-          cameraAnimator.animateToPreset(overviewPreset, {
-            duration: 6000,
-            ease:'power2.inOut',
-            onUpdate: ()=>{},
-            onComplete: ()=>{
-              if(!fallbackTriggered){
-                lockCameraToPreset(overviewPreset);
-                console.log('[Intro] Camera pull complete (GSAP)', camera.position.toArray());
-              }
-            }
-          }).catch(()=>{ console.warn('[Intro] Camera animation promise rejected'); });
-          // Verify movement; if no movement after a couple frames, fallback to manual rAF tween
-          let checks = 0; const baseline = camera.position.clone();
-          function verify(){
-            checks++;
-            if(checks===3){
-              const dist = camera.position.distanceTo(baseline);
-              if(dist < 0.0005){
-                console.warn('[Intro] GSAP camera tween inactive, starting fallback');
-                fallbackTriggered = true;
-                cameraAnimator.stopAnimation();
-                const t0 = performance.now();
-                function step(now:number){
-                  const t = Math.min(1, (now-t0)/6000);
-                  const easeT = t*t*(3-2*t);
-                  camera.position.lerpVectors(startPos, endPos, easeT);
-                  controls.target.lerpVectors(startTarget, endTarget, easeT);
-                  controls.update();
-                  if(t<1) {
-                    requestAnimationFrame(step);
-                  } else {
-                    lockCameraToPreset(overviewPreset);
-                    console.log('[Intro] Camera pull complete (fallback)', camera.position.toArray());
-                  }
-                }
-                requestAnimationFrame(step);
-              }
-            }
-            if(checks<4) requestAnimationFrame(verify);
-          }
-          requestAnimationFrame(verify);
-        }
-      }, 6000);
-      // Boundary 2 (t=9s): still during camera pull; transition Spiral -> Base while camera continues
-      setTimeout(()=>{
-        pathPanel.setMode(0, 800); // Spiral -> Base (800ms duration, camera still moving until t=12s)
-      }, 9000);
-      // (Final stable composition reached near t=9.8s while camera completes glide by t=12s)
-  // Start fading overlay immediately (simple 1.5s fade)
-  revealSceneWithOverlayFade();
+    // Prepare and register Intro scene
+    const sceneContext: SceneContext = {
+      container: el,
+      camera,
+      controls,
+      uniforms,
+      parameterManager,
+      cameraAnimator,
+      pathPanel,
+      presets: { overview: overviewPreset, closeUp: closeUpPreset },
+      lockCameraToPreset,
+    };
+    const introScene = new Intro();
+    introScene.init(sceneContext);
+    currentSceneRef.current = introScene;
+    currentSceneNameRef.current = 'Intro';
+    function startIntro() { 
+      currentSceneNameRef.current = 'Intro (Active)';
+      // Intro starts at Close Up preset
+      currentPresetNameRef.current = closeUpPreset?.name || null;
+      introScene.start();
+      
+      // After intro camera animation to Overview completes (12 seconds), preset is set by lockCameraToPreset
+      // After full intro completes (13 seconds), switch to Main scene
+      setTimeout(() => {
+        currentSceneNameRef.current = 'Main';
+      }, 13000);
     }
     startIntroFnRef.current = startIntro;
   // Defer startIntro until after core textures/loop ready and Begin clicked
-
-  // Legacy helpers (animateFade/animatePhase/animateDying) removed: replaced by ParameterManager transitions
 
   // Initialize phase panel visual state to Galaxy (prevent unwanted nebula morph)
   phasePanel.setPhase('galaxy');
@@ -480,6 +446,7 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
       interactionManager.dispose();
       parameterManager.dispose();
       uiManager.dispose(); // Handles all panel cleanup
+  try { removeUIPanelsUpdate(); } catch {}
       
       disposeGUI();
       if (cameraAnimatorRef.current) {
@@ -490,8 +457,10 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
       // Still need to manually dispose geometry and material (not managed by SceneManager yet)
       geo.dispose();
       material.dispose();
-      if (overlay.parentElement === el) {
-        el.removeChild(overlay);
+      if (currentSceneRef.current) {
+        try { currentSceneRef.current.stop(); } catch {}
+        try { currentSceneRef.current.dispose(); } catch {}
+        currentSceneRef.current = null;
       }
     };
   }, [isClient, tryStartIntro, stateManager]);

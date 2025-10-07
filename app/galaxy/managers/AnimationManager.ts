@@ -91,12 +91,13 @@ export class AnimationManager {
     });
 
     // Frame budget monitoring (warn if callbacks exceed 16ms)
-    const frameTime = performance.now() - frameStartTime;
-    if (frameTime > 16) {
-      console.warn(
-        `[AnimationManager] Frame budget exceeded: ${frameTime.toFixed(2)}ms (callbacks: ${this.frameCallbacks.size})`
-      );
-    }
+    // Silenced in production - enable for performance debugging if needed
+    // const frameTime = performance.now() - frameStartTime;
+    // if (frameTime > 16) {
+    //   console.warn(
+    //     `[AnimationManager] Frame budget exceeded: ${frameTime.toFixed(2)}ms (callbacks: ${this.frameCallbacks.size})`
+    //   );
+    // }
 
     if (this.isRunning) {
       this.animationId = requestAnimationFrame(this.animate);

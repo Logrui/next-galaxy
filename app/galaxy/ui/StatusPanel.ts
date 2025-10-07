@@ -7,43 +7,39 @@ interface StatusPanelOptions {
   getFromPath(): PathMode;
   getToPath(): PathMode;
   getPathMix(): number; // 0..1 interpolation between from/to
+  getCurrentPresetName(): string | null; // Current camera preset or null if free
+  getCurrentScene(): string; // Current scene name
 }
 
 /**
- * Status panel displaying current galaxy phase and path transition state.
+ * Status panel displaying current galaxy state including phase, camera preset, path variant, and scene.
  */
 export class StatusPanel extends Panel {
   private options: StatusPanelOptions;
-  private phaseEl: HTMLDivElement | null = null;
-  private pathEl: HTMLDivElement | null = null;
-  private progEl: HTMLDivElement | null = null;
 
   constructor(container: HTMLElement, options: StatusPanelOptions) {
     super(container);
     this.options = options;
-    this.update({});
   }
 
   protected createElement(): HTMLDivElement {
     const el = document.createElement('div');
     el.innerHTML = `
-      <div style="font-weight:bold; letter-spacing:.5px; margin-bottom:8px; font-size: 13px;">Galaxy Status</div>
-      <div data-phase></div>
-      <div data-path></div>
-      <div data-progress style="font-size:10px; opacity:.75; margin-top:6px;"></div>
+      <div style="font-weight:bold; letter-spacing:.5px; margin-bottom:10px; font-size: 13px;">Galaxy Status</div>
+      <div style="display: grid; gap: 6px;">
+        <div><span style="opacity: 0.7; font-size: 11px;">PHASE:</span> <span data-status-phase style="font-weight: 500;">—</span></div>
+        <div><span style="opacity: 0.7; font-size: 11px;">CAMERA PRESET:</span> <span data-status-camera style="font-weight: 500;">—</span></div>
+        <div><span style="opacity: 0.7; font-size: 11px;">PATH VARIANT:</span> <span data-status-path style="font-weight: 500;">—</span></div>
+        <div><span style="opacity: 0.7; font-size: 11px;">SCENE:</span> <span data-status-scene style="font-weight: 500;">—</span></div>
+      </div>
     `;
-
-    this.phaseEl = el.querySelector('[data-phase]') as HTMLDivElement;
-    this.pathEl = el.querySelector('[data-path]') as HTMLDivElement;
-    this.progEl = el.querySelector('[data-progress]') as HTMLDivElement;
 
     return el;
   }
 
   protected setupStyles(): void {
     super.setupStyles();
-    this.element.style.top = '160px'; // Below PhasePanel (20 + ~120 height + 20 gap)
-    this.element.style.right = '20px';
+    // Let LayoutManager control positioning; width constraints only
     this.element.style.minWidth = '200px';
     this.element.style.maxWidth = '420px';
     this.element.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif";
@@ -64,29 +60,48 @@ export class StatusPanel extends Panel {
   }
 
   /**
-   * Updates the status panel display with current phase and path information.
+   * Updates the status panel display with current phase, camera preset, path variant, and scene.
    * @param _data Optional data object (not used, reads from options).
    */
   update(_data: unknown): void {
-    if (!this.phaseEl || !this.pathEl || !this.progEl) return;
+    // Query elements fresh each time (avoid caching issues)
+    const phaseEl = this.element.querySelector('[data-status-phase]');
+    const cameraPresetEl = this.element.querySelector('[data-status-camera]');
+    const pathVariantEl = this.element.querySelector('[data-status-path]');
+    const sceneEl = this.element.querySelector('[data-status-scene]');
 
-    const pm = this.options.getPhaseMix();
-    const dm = this.options.getDyingMix();
-    const fp = this.options.getFromPath();
-    const tp = this.options.getToPath();
-    const mx = this.options.getPathMix();
+    if (!phaseEl || !cameraPresetEl || !pathVariantEl || !sceneEl) {
+      return; // Elements not ready yet
+    }
 
-    const phaseText = this.getPhaseLabel(pm, dm);
-    const samePath = fp === tp;
+    try {
+      const pm = this.options.getPhaseMix();
+      const dm = this.options.getDyingMix();
+      const fp = this.options.getFromPath();
+      const tp = this.options.getToPath();
+      const mx = this.options.getPathMix();
+      const presetName = this.options.getCurrentPresetName();
+      const sceneName = this.options.getCurrentScene();
 
-    this.phaseEl.textContent = `Phase: ${phaseText} (mix ${(pm * 100).toFixed(0)}%)`;
+      // Phase
+      const phaseText = this.getPhaseLabel(pm, dm);
+      phaseEl.textContent = phaseText;
 
-    if (samePath) {
-      this.pathEl.textContent = `Path: ${PATH_LABELS[tp]}`;
-      this.progEl.textContent = '';
-    } else {
-      this.pathEl.textContent = `Path: ${PATH_LABELS[fp]} → ${PATH_LABELS[tp]}`;
-      this.progEl.textContent = `Transition ${(mx * 100).toFixed(0)}%`;
+      // Camera Preset
+      cameraPresetEl.textContent = presetName || 'Free Camera';
+
+      // Path Variant (show transition if in progress)
+      const samePath = fp === tp;
+      if (samePath || mx > 0.95) {
+        pathVariantEl.textContent = PATH_LABELS[tp] || 'Unknown';
+      } else {
+        pathVariantEl.textContent = `${PATH_LABELS[fp] || 'Unknown'} → ${PATH_LABELS[tp] || 'Unknown'} (${(mx * 100).toFixed(0)}%)`;
+      }
+
+      // Scene
+      sceneEl.textContent = sceneName || 'Unknown';
+    } catch (error) {
+      console.error('StatusPanel update error:', error);
     }
   }
 }

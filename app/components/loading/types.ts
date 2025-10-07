@@ -14,7 +14,8 @@ export enum LoadingPhase {
 }
 
 export interface LoadingScreenProps {
-  onComplete: (particleSystem: ParticleSystemState) => void;
+  onComplete: (particleSystem: ParticleSystemState, dismissLoadingScreen?: boolean) => void;
+  onDismiss?: () => void;
   onError: (error: LoadingScreenError) => void;
   skipAnimation?: boolean;
   audioPreference?: 'enabled' | 'disabled' | 'ask';

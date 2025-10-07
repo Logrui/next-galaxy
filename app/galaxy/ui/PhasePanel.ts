@@ -20,8 +20,8 @@ export class PhasePanel extends Panel {
   constructor(container: HTMLElement, options: PhasePanelOptions) {
     super(container);
     this.options = options;
-    // Initialize default highlight
-    this.highlight('nebula');
+    // Note: Don't highlight in constructor - buttons may not be ready yet
+    // Initial phase will be set by GalaxyCanvas via setPhase()
   }
 
   protected createElement(): HTMLDivElement {
@@ -29,24 +29,24 @@ export class PhasePanel extends Panel {
     el.innerHTML = `
       <div style="font-weight:bold; margin-bottom: 8px; font-size: 13px;">Phase</div>
       <div style="display:flex; gap:8px;">
-        <button data-phase="nebula" style="flex:1; background:rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.35); color:#fff; padding:6px 8px; border-radius:4px; cursor:pointer; font-size:11px;">Nebula</button>
-        <button data-phase="galaxy" style="flex:1; background:rgba(120,160,255,0.35); box-shadow:0 0 0 1px rgba(140,170,255,0.6) inset; border:1px solid rgba(255,255,255,0.35); color:#fff; padding:6px 8px; border-radius:4px; cursor:pointer; font-size:11px;">Galaxy</button>
-        <button data-phase="dying" style="flex:1; background:linear-gradient(135deg, rgba(255,140,120,0.35), rgba(180,60,255,0.35)); border:1px solid rgba(255,255,255,0.45); color:#fff; padding:6px 8px; border-radius:4px; cursor:pointer; font-size:11px;">Dying Star</button>
+        <button data-phase="nebula" style="flex:1; background:rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.35); color:#fff; padding:6px 8px; border-radius:4px; cursor:pointer; font-size:11px; pointer-events:auto;">Nebula</button>
+        <button data-phase="galaxy" style="flex:1; background:rgba(120,160,255,0.35); box-shadow:0 0 0 1px rgba(140,170,255,0.6) inset; border:1px solid rgba(255,255,255,0.35); color:#fff; padding:6px 8px; border-radius:4px; cursor:pointer; font-size:11px; pointer-events:auto;">Galaxy</button>
+        <button data-phase="dying" style="flex:1; background:linear-gradient(135deg, rgba(255,140,120,0.35), rgba(180,60,255,0.35)); border:1px solid rgba(255,255,255,0.45); color:#fff; padding:6px 8px; border-radius:4px; cursor:pointer; font-size:11px; pointer-events:auto;">Dying Star</button>
       </div>
       <div data-status style="opacity:.8; font-size:10px; letter-spacing:.5px; margin-top: 8px;">Active: Galaxy (phaseMix=1, dyingMix=0)</div>
     `;
 
     this.buttons = Array.from(el.querySelectorAll('button[data-phase]')) as HTMLButtonElement[];
     this.statusEl = el.querySelector('[data-status]') as HTMLDivElement | null;
+    
+    console.log('PhasePanel buttons created:', this.buttons.length);
 
     return el;
   }
 
   protected setupStyles(): void {
     super.setupStyles();
-    // Right side, top position
-    this.element.style.top = '20px';
-    this.element.style.right = '20px';
+    // Let LayoutManager control position; set width constraints only
     this.element.style.minWidth = '420px';
     this.element.style.maxWidth = '420px';
     this.element.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif";
@@ -58,12 +58,21 @@ export class PhasePanel extends Panel {
   }
 
   protected setupEventListeners(): void {
-    this.buttons.forEach(btn => {
+    // Query buttons fresh to avoid stale references
+    const buttons = Array.from(this.element.querySelectorAll('button[data-phase]')) as HTMLButtonElement[];
+    console.log('PhasePanel setting up event listeners for', buttons.length, 'buttons');
+    
+    buttons.forEach((btn, index) => {
       btn.addEventListener('click', () => {
         const phase = (btn.dataset.phase || 'galaxy') as PhaseName;
+        console.log('PhasePanel button clicked:', phase);
         this.setPhase(phase);
       });
+      console.log(`Button ${index} (${btn.dataset.phase}) listener attached`);
     });
+    
+    // Update cached buttons array for highlight()
+    this.buttons = buttons;
   }
 
   /**
@@ -71,26 +80,38 @@ export class PhasePanel extends Panel {
    * @param target Phase name ('nebula', 'galaxy', or 'dying').
    */
   setPhase(target: PhaseName): void {
+    console.log('PhasePanel.setPhase called with:', target);
     const { animateDying, animatePhase } = this.options;
 
     if (target === 'nebula') {
+      console.log('Setting to Nebula: dyingMix=0, phaseMix=1');
       animateDying(0.0, 900);
       animatePhase(1.0, 1500); // 1 = Nebula
     } else if (target === 'galaxy') {
+      console.log('Setting to Galaxy: dyingMix=0, phaseMix=0');
       animateDying(0.0, 900);
       animatePhase(0.0, 1500); // 0 = Galaxy
     } else {
+      console.log('Setting to Dying Star: phaseMix=0, dyingMix=1');
       animatePhase(0.0, 1200);
       animateDying(1.0, 1800);
     }
 
     this.highlight(target);
+    console.log('PhasePanel.setPhase completed');
   }
 
   /**
    * Highlights the active phase button.
    */
   private highlight(target: PhaseName): void {
+    if (!this.buttons || this.buttons.length === 0) {
+      console.warn('PhasePanel.highlight: buttons array is empty');
+      return;
+    }
+
+    console.log('PhasePanel.highlight:', target, '(buttons:', this.buttons.length, ')');
+    
     this.buttons.forEach(btn => {
       btn.style.boxShadow = 'none';
       if (btn.dataset.phase === 'dying') {
@@ -106,6 +127,9 @@ export class PhasePanel extends Panel {
       activeBtn.style.boxShadow = '0 0 0 1px rgba(255,255,255,0.7) inset';
       if (target !== 'dying') activeBtn.style.background = 'rgba(120,160,255,0.45)';
       activeBtn.dataset.active = 'true';
+      console.log('PhasePanel.highlight: button highlighted successfully');
+    } else {
+      console.warn('PhasePanel.highlight: button not found for', target);
     }
 
     this.updateStatus();

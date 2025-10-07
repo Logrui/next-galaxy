@@ -23,7 +23,7 @@ import {
 } from './types';
 import AudioController from './AudioController';
 import { AudioControllerConfig } from './audio-types';
-import { AnimationSequence } from './AnimationSequence';
+import { BeginButton } from './BeginButton';
 import {
   getAssetManager,
   loadEssentialAssets,
@@ -32,6 +32,7 @@ import {
 
 export function LoadingScreen({
   onComplete,
+  onDismiss,
   onError,
   skipAnimation = false,
   audioPreference = 'ask'
@@ -54,8 +55,11 @@ export function LoadingScreen({
     webglSupported: true
   });
 
-  const [awaitingBegin, setAwaitingBegin] = useState(() => !skipAnimation);
+  const [awaitingBegin, setAwaitingBegin] = useState(false); // Will be set to true after loading completes
+  const [loadingComplete, setLoadingComplete] = useState(false);
   const [animationsDisabled, setAnimationsDisabled] = useState(() => !!skipAnimation);
+  const [isFadingOut, setIsFadingOut] = useState(false);
+  const [isProgressFadingOut, setIsProgressFadingOut] = useState(false);
   const [debugPanelOpen, setDebugPanelOpen] = useState(() => process.env.NODE_ENV !== 'production');
   const [canvasStyleDebug, setCanvasStyleDebug] = useState<
     { zIndex: string; pointerEvents: string; position: string } | null
@@ -72,11 +76,9 @@ export function LoadingScreen({
     setDebugPanelOpen(prev => !prev);
   }, []);
 
-  const animationSequenceRef = useRef<AnimationSequence | null>(null);
   const beginTriggeredRef = useRef(false);
   const completionGuardRef = useRef(false);
   const assetProgressStopRef = useRef<(() => void) | null>(null);
-  const progressRafRef = useRef<number | null>(null);
   const assetProgressLogRef = useRef(-1);
 
   const audioConfig = useMemo<AudioControllerConfig>(
@@ -114,233 +116,8 @@ export function LoadingScreen({
     [onComplete, buildStubParticleState]
   );
 
-  const startAnimationSequence = useCallback(
-    async () => {
-      animationSequenceRef.current?.dispose();
-      animationSequenceRef.current = new AnimationSequence();
-
-      try {
-        animationSequenceRef.current.initialize({
-          totalDuration: 4200,
-          phases: [
-            { name: LoadingPhase.LOADING_ASSETS, duration: 900 },
-            { name: LoadingPhase.ANIMATING, duration: 2000 },
-            { name: LoadingPhase.TRANSITIONING, duration: 900 }
-          ],
-          onPhaseChange: (phase, progress) => {
-            setState(prev => {
-              if (
-                prev.currentPhase === phase &&
-                Math.abs(prev.animationProgress - progress) < 0.005
-              ) {
-                return prev;
-              }
-              return {
-                ...prev,
-                currentPhase: phase,
-                animationProgress: progress
-              };
-            });
-          },
-          onComplete: () => {
-            setState(prev => ({
-              ...prev,
-              animationProgress: 1,
-              currentPhase: LoadingPhase.TRANSITIONING
-            }));
-          },
-          onError: error =>
-            onError({
-              type: 'animation-error',
-              message: error.message,
-              recoverable: false
-            })
-        });
-        await animationSequenceRef.current.play();
-        setState(prev => ({
-          ...prev,
-          currentPhase: LoadingPhase.COMPLETE,
-          animationProgress: 1
-        }));
-        completeWithParticleState();
-      } catch (error) {
-        onError({
-          type: 'animation-error',
-          message:
-            error instanceof Error
-              ? error.message
-              : 'Animation timeline failed',
-          recoverable: false
-        });
-      }
-    },
-    [completeWithParticleState, onError]
-  );
-
-  const initiateLoadingSequence = useCallback(
-    async (options?: { skipTimeline?: boolean; audioPreference?: 'enabled' | 'disabled' }) => {
-      if (process.env.NODE_ENV !== 'production') {
-        console.log('[LoadingScreen] initiateLoadingSequence called', {
-          options,
-          beginTriggered: beginTriggeredRef.current,
-          awaitingBegin,
-          animationsDisabled
-        });
-      }
-      if (beginTriggeredRef.current) {
-        if (options?.skipTimeline) {
-          setAnimationsDisabled(true);
-          setState(prev => ({
-            ...prev,
-            currentPhase: LoadingPhase.COMPLETE,
-            animationProgress: 1
-          }));
-          completeWithParticleState();
-        }
-        return;
-      }
-
-      beginTriggeredRef.current = true;
-      setAwaitingBegin(false);
-      if (process.env.NODE_ENV !== 'production') {
-        console.log('[LoadingScreen] begin sequence accepted', {
-          audioPreferenceState,
-          requestedAudioPreference: options?.audioPreference,
-          skipTimeline: options?.skipTimeline
-        });
-      }
-      const nextAudioPreference = options?.audioPreference ?? audioPreferenceState;
-      if (options?.audioPreference && options.audioPreference !== audioPreferenceState) {
-        setAudioPreferenceState(options.audioPreference);
-      }
-
-      setState(prev => ({
-        ...prev,
-        userInteracted: true,
-        currentPhase: LoadingPhase.LOADING_ASSETS,
-        assetsLoaded: {
-          ...prev.assetsLoaded,
-          totalProgress: 0,
-          audio: prev.assetsLoaded.audio || nextAudioPreference === 'disabled'
-        }
-      }));
-
-      const assetManager = getAssetManager();
-      cleanupAssetProgress();
-  assetProgressLogRef.current = -1;
-      assetProgressStopRef.current = assetManager.onProgress(progress => {
-        if (process.env.NODE_ENV !== 'production') {
-          const rounded = Math.round(progress.percentage);
-          if (rounded !== assetProgressLogRef.current) {
-            assetProgressLogRef.current = rounded;
-            console.log('[LoadingScreen] asset progress', {
-              percentage: progress.percentage,
-              loaded: progress.loaded,
-              total: progress.total
-            });
-          }
-        }
-        setState(prev => ({
-          ...prev,
-          assetsLoaded: {
-            ...prev.assetsLoaded,
-            totalProgress: Math.min(1, progress.percentage / 100)
-          }
-        }));
-      });
-
-      try {
-        await loadEssentialAssets();
-        if (process.env.NODE_ENV !== 'production') {
-          console.log('[LoadingScreen] essential assets loaded');
-        }
-        setState(prev => ({
-          ...prev,
-          assetsLoaded: {
-            ...prev.assetsLoaded,
-            textures: true,
-            shaders: true,
-            totalProgress: 1
-          }
-        }));
-      } catch (error) {
-        beginTriggeredRef.current = false;
-        setAwaitingBegin(true);
-        cleanupAssetProgress();
-        if (process.env.NODE_ENV !== 'production') {
-          console.error('[LoadingScreen] essential asset load failed', error);
-        }
-        onError({
-          type: 'asset-load-failed',
-          message:
-            error instanceof Error
-              ? error.message
-              : 'Asset loading failed',
-          recoverable: true
-        });
-        return;
-      }
-
-      cleanupAssetProgress();
-
-      preloadAssets()
-        .then(() => {
-          if (process.env.NODE_ENV !== 'production') {
-            console.log('[LoadingScreen] optional asset preload complete');
-          }
-          setState(prev => ({
-            ...prev,
-            assetsLoaded: {
-              ...prev.assetsLoaded,
-              audio: true,
-              fonts: true
-            }
-          }));
-        })
-        .catch(err => {
-          if (process.env.NODE_ENV !== 'production') {
-            console.warn('[LoadingScreen] optional asset preload issue', err);
-          } else {
-            console.warn('Optional asset preload issue:', err);
-          }
-        });
-
-      if (options?.skipTimeline || animationsDisabled) {
-        setAnimationsDisabled(true);
-        setState(prev => ({
-          ...prev,
-          currentPhase: LoadingPhase.COMPLETE,
-          animationProgress: 1
-        }));
-        if (process.env.NODE_ENV !== 'production') {
-          console.log('[LoadingScreen] timeline skipped', {
-            skipTimeline: options?.skipTimeline,
-            animationsDisabled
-          });
-        }
-        completeWithParticleState();
-        return;
-      }
-
-      startAnimationSequence();
-    },
-    [
-      animationsDisabled,
-      audioPreferenceState,
-      cleanupAssetProgress,
-      completeWithParticleState,
-      onError,
-      startAnimationSequence
-    ]
-  );
-
   const handleSkip = useCallback(() => {
-    if (process.env.NODE_ENV !== 'production') {
-      console.log('[LoadingScreen] skip requested');
-    }
     setAnimationsDisabled(true);
-    animationSequenceRef.current?.skipToEnd();
-    animationSequenceRef.current?.dispose();
     setState(prev => ({
       ...prev,
       currentPhase: LoadingPhase.COMPLETE,
@@ -350,11 +127,30 @@ export function LoadingScreen({
   }, [completeWithParticleState]);
 
   const handleBegin = useCallback(() => {
-    if (process.env.NODE_ENV !== 'production') {
-      console.log('[LoadingScreen] BEGIN pressed');
-    }
-    initiateLoadingSequence();
-  }, [initiateLoadingSequence]);
+    console.log('Begin button clicked - starting galaxy and fade out animations');
+    
+    // Start fade-out animations immediately
+    setIsFadingOut(true);
+    
+    // Update state
+    setState(prev => ({
+      ...prev,
+      currentPhase: LoadingPhase.COMPLETE,
+      animationProgress: 1
+    }));
+    
+    // Start galaxy immediately (but keep loading screen mounted)
+    const particleState = buildStubParticleState();
+    onComplete(particleState, false); // false = don't dismiss loading screen yet
+    
+    // Wait for all fade animations to complete before removing loading screen
+    setTimeout(() => {
+      console.log('Fade animations complete - dismissing loading screen');
+      if (onDismiss) {
+        onDismiss();
+      }
+    }, 3000); // Match total fade duration (1800ms delay + 1200ms fade)
+  }, [buildStubParticleState, onComplete, onDismiss]);
 
   // WebGL capability check
   useEffect(() => {
@@ -407,130 +203,154 @@ export function LoadingScreen({
     }));
   }, [audioPreference]);
 
-  // Auto-start when skipAnimation prop provided
+  // Auto-start loading sequence on mount
   useEffect(() => {
-    if (skipAnimation) {
-      initiateLoadingSequence({ skipTimeline: true });
-    }
-  }, [skipAnimation, initiateLoadingSequence]);
+    const startLoading = async () => {
+      if (beginTriggeredRef.current) return;
+      beginTriggeredRef.current = true;
 
-  // Animation progress polling for accessibility feedback
-  useEffect(() => {
-    if (animationsDisabled || awaitingBegin) {
-      if (progressRafRef.current) {
-        cancelAnimationFrame(progressRafRef.current);
-        progressRafRef.current = null;
-      }
-      return;
-    }
+      console.log('LoadingScreen: Starting asset loading automatically');
+      
+      setState(prev => ({
+        ...prev,
+        userInteracted: false, // Will be set when user clicks BEGIN
+        currentPhase: LoadingPhase.LOADING_ASSETS,
+        assetsLoaded: {
+          ...prev.assetsLoaded,
+          totalProgress: 0,
+          audio: prev.assetsLoaded.audio || audioPreferenceState === 'disabled'
+        }
+      }));
 
-    const update = () => {
-      if (animationSequenceRef.current) {
-        const progress = animationSequenceRef.current.getProgress();
-        setState(prev => {
-          if (Math.abs(prev.animationProgress - progress) < 0.005) {
-            return prev;
+      const assetManager = getAssetManager();
+      cleanupAssetProgress();
+      assetProgressLogRef.current = -1;
+      assetProgressStopRef.current = assetManager.onProgress(progress => {
+        setState(prev => ({
+          ...prev,
+          assetsLoaded: {
+            ...prev.assetsLoaded,
+            totalProgress: Math.min(1, progress.percentage / 100)
           }
-          return {
-            ...prev,
-            animationProgress: progress
-          };
+        }));
+      });
+
+      try {
+        await loadEssentialAssets();
+        setState(prev => ({
+          ...prev,
+          assetsLoaded: {
+            ...prev.assetsLoaded,
+            textures: true,
+            shaders: true,
+            totalProgress: 1
+          }
+        }));
+      } catch (error) {
+        beginTriggeredRef.current = false;
+        cleanupAssetProgress();
+        if (process.env.NODE_ENV !== 'production') {
+          console.error('[LoadingScreen] essential asset load failed', error);
+        }
+        onError({
+          type: 'asset-load-failed',
+          message:
+            error instanceof Error
+              ? error.message
+              : 'Asset loading failed',
+          recoverable: true
         });
+        return;
       }
-      progressRafRef.current = requestAnimationFrame(update);
+
+      cleanupAssetProgress();
+
+      // Preload optional assets
+      preloadAssets()
+        .then(() => {
+          setState(prev => ({
+            ...prev,
+            assetsLoaded: {
+              ...prev.assetsLoaded,
+              audio: true,
+              fonts: true
+            }
+          }));
+        })
+        .catch(err => {
+          if (process.env.NODE_ENV !== 'production') {
+            console.warn('[LoadingScreen] optional asset preload issue', err);
+          } else {
+            console.warn('Optional asset preload issue:', err);
+          }
+        });
+
+      // Random delay between 3-6 seconds before showing BEGIN button
+      const loadingDelay = 3000 + Math.random() * 3000; // 3000ms + (0-3000ms) = 3-6 seconds
+      console.log(`LoadingScreen: Assets loaded - waiting ${(loadingDelay / 1000).toFixed(1)}s before showing BEGIN button`);
+      
+      // Easing function for non-linear progress (ease-out cubic)
+      const easeOutCubic = (t: number): number => {
+        return 1 - Math.pow(1 - t, 3);
+      };
+      
+      // Start with 0 progress and keep phase as LOADING_ASSETS to show progress animation
+      setState(prev => ({
+        ...prev,
+        assetsLoaded: {
+          ...prev.assetsLoaded,
+          totalProgress: 0
+        }
+      }));
+      
+      // Animate progress bar over the loading delay with easing
+      const startTime = Date.now();
+      const animateProgress = () => {
+        const elapsed = Date.now() - startTime;
+        const linearProgress = Math.min(elapsed / loadingDelay, 1);
+        const easedProgress = easeOutCubic(linearProgress);
+        
+        setState(prev => ({
+          ...prev,
+          assetsLoaded: {
+            ...prev.assetsLoaded,
+            totalProgress: easedProgress
+          }
+        }));
+        
+        if (linearProgress < 1) {
+          requestAnimationFrame(animateProgress);
+        } else {
+          // Progress complete, fade out progress bar then show BEGIN button
+          console.log('LoadingScreen: Fading out progress bar');
+          setIsProgressFadingOut(true);
+          
+          // Wait for fade-out animation to complete before showing BEGIN button
+          setTimeout(() => {
+            console.log('LoadingScreen: Showing BEGIN button');
+            setLoadingComplete(true);
+            setAwaitingBegin(true);
+            setState(prev => ({
+              ...prev,
+              currentPhase: LoadingPhase.TRANSITIONING,
+              animationProgress: 1
+            }));
+          }, 600); // Match fade-out duration
+        }
+      };
+      
+      requestAnimationFrame(animateProgress);
     };
 
-    progressRafRef.current = requestAnimationFrame(update);
-
-    return () => {
-      if (progressRafRef.current) {
-        cancelAnimationFrame(progressRafRef.current);
-        progressRafRef.current = null;
-      }
-    };
-  }, [animationsDisabled, awaitingBegin]);
+    startLoading();
+  }, [skipAnimation, audioPreferenceState, cleanupAssetProgress, onError]);
 
   useEffect(() => () => cleanupAssetProgress(), [cleanupAssetProgress]);
 
-  useEffect(
-    () => () => {
-      animationSequenceRef.current?.dispose();
-      if (progressRafRef.current) {
-        cancelAnimationFrame(progressRafRef.current);
-      }
-    },
-    []
-  );
-
-  useEffect(() => {
-    if (process.env.NODE_ENV === 'production') {
-      return;
-    }
-    console.log('[LoadingScreen] state snapshot', {
-      awaitingBegin,
-      animationsDisabled,
-      currentPhase,
-      animationProgress,
-      assetsLoaded,
-      userInteracted,
-      beginTriggered: beginTriggeredRef.current
-    });
-  }, [
-    awaitingBegin,
-    animationsDisabled,
-    currentPhase,
-    animationProgress,
-    assetsLoaded.audio,
-    assetsLoaded.fonts,
-    assetsLoaded.shaders,
-    assetsLoaded.textures,
-    assetsLoaded.totalProgress,
-    userInteracted
-  ]);
-
-  useEffect(() => {
-    if (process.env.NODE_ENV === 'production') {
-      return;
-    }
-    const canvas = document.querySelector('canvas');
-    if (canvas) {
-      const { zIndex, pointerEvents, position } = window.getComputedStyle(canvas);
-      console.log('[LoadingScreen] canvas style snapshot', {
-        zIndex,
-        pointerEvents,
-        position
-      });
-      setCanvasStyleDebug({ zIndex, pointerEvents, position });
-    } else {
-      console.log('[LoadingScreen] no canvas element detected for style snapshot');
-      setCanvasStyleDebug(null);
-    }
-  }, [awaitingBegin, animationsDisabled]);
-
-  useEffect(() => {
-    if (process.env.NODE_ENV === 'production') {
-      return;
-    }
-    const beginButton = document.querySelector('[data-testid="begin-button"]') as HTMLElement | null;
-    if (beginButton) {
-      const rect = beginButton.getBoundingClientRect();
-      console.log('[LoadingScreen] begin button rect', rect);
-      beginButton.style.outline = '2px solid #22d3ee';
-      beginButton.style.outlineOffset = '4px';
-    } else {
-      console.warn('[LoadingScreen] begin button not found in DOM');
-    }
-    const centerElements = document.elementsFromPoint(window.innerWidth / 2, window.innerHeight / 2);
-    console.log('[LoadingScreen] elements at viewport center', centerElements.map(el => {
-      if (!(el instanceof HTMLElement)) return el.tagName;
-      return `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${el.className ? `.${el.className}` : ''}`;
-    }));
-  }, [awaitingBegin, animationsDisabled]);
-
   if (!state.webglSupported) {
     return (
-      <div className="fixed inset-0 flex items-center justify-center bg-black text-white text-center p-8">
-        <div>
+      <div className="fixed inset-0 z-[3000] flex items-center justify-center bg-black text-white">
+        <div className="text-center">
           <h2 className="text-xl font-semibold mb-4">WebGL Not Supported</h2>
           <button
             onClick={() => completeWithParticleState()}
@@ -564,68 +384,113 @@ export function LoadingScreen({
         ...accessibility.getAccessibilityStyles(),
         ...(process.env.NODE_ENV !== 'production'
           ? { boxShadow: 'inset 0 0 0 4px rgba(56, 189, 248, 0.45)' }
-          : undefined)
+          : undefined),
+        opacity: isFadingOut ? 0 : 1,
+        transition: isFadingOut ? 'opacity 1200ms ease-out 1800ms' : 'none'
       }}
       tabIndex={accessibility.config.focusManagement ? 0 : undefined}
     >
       <accessibility.AnnouncementRegion />
 
   <div className="relative z-[200] flex flex-col items-center justify-center w-full h-full px-6">
+        <style jsx>{`
+          @keyframes fadeOutTitle {
+            from { opacity: 0.85; transform: translateX(-50%) translateY(0); }
+            to { opacity: 0; transform: translateX(-50%) translateY(-30px); }
+          }
+          @keyframes fadeOutButton {
+            from { opacity: 1; transform: scale(1); }
+            to { opacity: 0; transform: scale(0.85); }
+          }
+          @keyframes fadeOutSkip {
+            from { opacity: 1; }
+            to { opacity: 0; }
+          }
+          @keyframes dotPulse {
+            0%, 20% { opacity: 0; }
+            50% { opacity: 1; }
+            100% { opacity: 0; }
+          }
+          .fade-out-title {
+            animation: fadeOutTitle 1000ms ease-out forwards;
+            animation-delay: 400ms;
+          }
+          .fade-out-button {
+            animation: fadeOutButton 800ms ease-out forwards;
+            animation-delay: 200ms;
+          }
+          .fade-out-skip {
+            animation: fadeOutSkip 600ms ease-out forwards;
+            animation-delay: 600ms;
+          }
+          .dot-1 { 
+            animation: dotPulse 1.4s infinite; 
+            animation-delay: 0s; 
+          }
+          .dot-2 { 
+            animation: dotPulse 1.4s infinite; 
+            animation-delay: 0.2s; 
+          }
+          .dot-3 { 
+            animation: dotPulse 1.4s infinite; 
+            animation-delay: 0.4s; 
+          }
+          @keyframes fadeInButton {
+            from { opacity: 0; transform: translateY(30px) scale(0.95); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+          }
+          @keyframes fadeOutProgress {
+            from { opacity: 1; }
+            to { opacity: 0; }
+          }
+          .fade-in-begin {
+            opacity: 0;
+            animation: fadeInButton 1200ms ease-out forwards;
+          }
+          .fade-out-progress {
+            animation: fadeOutProgress 600ms ease-out forwards;
+          }
+        `}</style>
         <div
-          className="absolute top-36 left-1/2 -translate-x-1/2 text-3xl md:text-5xl tracking-[0.2em] uppercase text-white/85 select-none drop-shadow-[0_6px_24px_rgba(14,165,233,0.35)]"
+          className={`absolute top-36 left-1/2 -translate-x-1/2 text-4xl md:text-6xl tracking-[0.2em] uppercase text-white/85 select-none drop-shadow-[0_6px_24px_rgba(14,165,233,0.35)] transition-opacity ${isFadingOut ? 'fade-out-title' : ''}`}
           aria-hidden
         >
           SYHC
         </div>
 
         {awaitingBegin ? (
-          <div className="flex flex-col items-center gap-6">
-            <div className="relative flex items-center justify-center" style={{ width: 360, height: 360 }}>
-              <style jsx>{`
-                @keyframes pulseRing {
-                  0% { transform: scale(1); opacity: 0.6; }
-                  50% { transform: scale(1.08); opacity: 0.85; }
-                  100% { transform: scale(1); opacity: 0.6; }
-                }
-                .begin-ring {
-                  animation: pulseRing 6s ease-in-out infinite;
-                  will-change: transform, opacity;
-                }
-              `}</style>
-              {[70, 105, 150].map((radius, idx) => (
-                <div
-                  key={radius}
-                  className="begin-ring absolute rounded-full border border-white/20"
-                  style={{
-                    inset: radius,
-                    animationDelay: `${idx * 500}ms`
-                  }}
-                />
-              ))}
-              <button
+          <>
+            <div className={isFadingOut ? 'fade-out-button' : 'fade-in-begin'}>
+              <BeginButton
                 onClick={handleBegin}
-                data-testid="begin-button"
-                className="relative z-10 w-56 h-56 rounded-full border border-white/30 text-[18px] tracking-[0.45em] text-white/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#020617] transition-all duration-700 hover:scale-95 hover:border-blue-400/70 hover:text-blue-200 disabled:opacity-40 disabled:cursor-not-allowed"
-                style={{ letterSpacing: '0.45em', backdropFilter: 'blur(6px)' }}
-                disabled={!state.webglSupported}
-              >
-                BEGIN
-              </button>
+                disabled={!state.webglSupported || !loadingComplete || isFadingOut}
+                isLoading={!loadingComplete}
+              />
             </div>
-          </div>
+            {loadingComplete && !animationsDisabled && (
+              <div className={isFadingOut ? 'fade-out-skip' : 'fade-in-begin'} style={{ animationDelay: '400ms' }}>
+                <accessibility.AccessibleSkipButton
+                  onSkip={handleSkip}
+                  visible={true}
+                />
+              </div>
+            )}
+          </>
         ) : (
-          <div className="flex flex-col items-center gap-6" data-testid="loading-progress">
-            <div className="flex flex-col items-center gap-3 text-center">
-              <span className="text-xs uppercase tracking-[0.5em] text-white/45">Phase</span>
+          <div 
+            className={`flex flex-col items-center gap-9 ${isProgressFadingOut ? 'fade-out-progress' : ''}`}
+            data-testid="loading-progress"
+          >
+            <div className="flex flex-col items-center gap-5 text-center">
               <span
                 data-testid="loading-phase"
-                className="text-sm tracking-[0.3em] text-white/80"
+                className="text-xl tracking-[0.3em] text-white/80"
               >
-                {state.currentPhase.replace(/_/g, ' ')}
+                Loading Experience<span className="dot-1">.</span><span className="dot-2">.</span><span className="dot-3">.</span>
               </span>
             </div>
 
-            <div className="w-64 h-1.5 rounded-full bg-white/10 overflow-hidden">
+            <div className="w-96 h-2.5 rounded-full bg-white/10 overflow-hidden">
               <div
                 className="h-full bg-white/70 transition-[width] duration-500 ease-out"
                 style={{ width: `${Math.round(ringProgress * 100)}%` }}
@@ -633,18 +498,9 @@ export function LoadingScreen({
               />
             </div>
 
-            <span className="text-[11px] tracking-[0.35em] text-white/65">
+            <span className="text-base tracking-[0.35em] text-white/65">
               {Math.round(ringProgress * 100)}% READY
             </span>
-
-            <accessibility.AccessibleSkipButton
-              onSkip={handleSkip}
-              visible={
-                !animationsDisabled &&
-                state.currentPhase !== LoadingPhase.LOADING_ASSETS &&
-                state.currentPhase !== LoadingPhase.COMPLETE
-              }
-            />
           </div>
         )}
 
@@ -654,16 +510,7 @@ export function LoadingScreen({
           </div>
         )}
 
-        {awaitingBegin && (
-          <div className="absolute bottom-12 left-1/2 -translate-x-1/2 z-[220]">
-            <button
-              onClick={() => initiateLoadingSequence({ audioPreference: 'disabled' })}
-              className="px-6 py-2 text-[10px] tracking-[0.32em] uppercase text-white/70 border border-white/30 rounded-full backdrop-blur-sm transition-colors hover:text-white hover:border-white/60"
-            >
-              Continue without audio
-            </button>
-          </div>
-        )}
+        {/* Audio preference handled automatically during load */}
       </div>
 
       {process.env.NODE_ENV !== 'production' && (

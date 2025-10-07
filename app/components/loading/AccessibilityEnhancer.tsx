@@ -264,7 +264,7 @@ export function useAccessibility(phase: LoadingPhase, progress: number) {
         ref={skipButtonRef}
         onClick={onSkip}
         className={`
-          mt-6 px-4 py-2 text-sm rounded-full transition-all duration-200
+          mt-9 px-6 py-3 text-xl rounded-full transition-all duration-200
           focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2
           hover:scale-105 active:scale-95
           ${visible ? 'opacity-100' : 'opacity-0 pointer-events-none'}
@@ -287,19 +287,6 @@ export function useAccessibility(phase: LoadingPhase, progress: number) {
     )
   };
 }
-
-// Screen reader only utility class
-export const srOnlyStyles = {
-  position: 'absolute' as const,
-  width: '1px',
-  height: '1px',
-  padding: '0',
-  margin: '-1px',
-  overflow: 'hidden' as const,
-  clip: 'rect(0, 0, 0, 0)',
-  whiteSpace: 'nowrap' as const,
-  border: '0'
-};
 
 // High contrast mode utility
 export function useHighContrastMode() {

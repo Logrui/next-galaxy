@@ -47,9 +47,7 @@ export class CameraInfoPanel extends Panel {
 
   protected setupStyles(): void {
     super.setupStyles();
-    // Left side, top position
-    this.element.style.top = '20px';
-    this.element.style.left = '20px';
+    // Let LayoutManager control positioning/sizing; keep typography here
     this.element.style.minWidth = '200px';
     this.element.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif";
     this.element.style.fontSize = '12px';
@@ -61,10 +59,23 @@ export class CameraInfoPanel extends Panel {
    * @param data Object containing camera and controls.
    */
   update(data: unknown): void {
-    if (typeof data !== 'object' || data === null || !('camera' in data) || !('controls' in data)) return;
-    if (!this.spans) return;
+    if (typeof data !== 'object' || data === null || !('camera' in data) || !('controls' in data)) {
+      return;
+    }
 
     const { camera, controls } = data as { camera: THREE.PerspectiveCamera; controls: OrbitControls };
+
+    // Try updating directly via querySelector (bypass cached spans)
+    const camX = this.element.querySelector('[data-cam-x]');
+    const camY = this.element.querySelector('[data-cam-y]');
+    const camZ = this.element.querySelector('[data-cam-z]');
+    const targetX = this.element.querySelector('[data-target-x]');
+    const targetY = this.element.querySelector('[data-target-y]');
+    const targetZ = this.element.querySelector('[data-target-z]');
+    
+    if (!camX || !camY || !camZ || !targetX || !targetY || !targetZ) {
+      return;
+    }
 
     // Round to 1 decimal place for readability
     const rx = Math.round(camera.position.x * 10) / 10;
@@ -74,12 +85,12 @@ export class CameraInfoPanel extends Panel {
     const ty = Math.round(controls.target.y * 10) / 10;
     const tz = Math.round(controls.target.z * 10) / 10;
 
-    this.spans.camX.textContent = rx.toString();
-    this.spans.camY.textContent = ry.toString();
-    this.spans.camZ.textContent = rz.toString();
-    this.spans.targetX.textContent = tx.toString();
-    this.spans.targetY.textContent = ty.toString();
-    this.spans.targetZ.textContent = tz.toString();
+    camX.textContent = rx.toString();
+    camY.textContent = ry.toString();
+    camZ.textContent = rz.toString();
+    targetX.textContent = tx.toString();
+    targetY.textContent = ty.toString();
+    targetZ.textContent = tz.toString();
   }
 }
 

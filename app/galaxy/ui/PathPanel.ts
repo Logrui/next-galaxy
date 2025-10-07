@@ -57,9 +57,7 @@ export class PathPanel extends Panel {
 
   protected setupStyles(): void {
     super.setupStyles();
-    // Left side, below PresetButtonsPanel
-    this.element.style.top = '380px';
-    this.element.style.left = '20px';
+    // Let LayoutManager control position; set width only
     this.element.style.minWidth = '340px';
     this.element.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif";
     this.element.style.fontSize = '12px';

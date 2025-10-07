@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import type { SceneUniforms } from '../scenes/Scene';
 
 // Factory for the shader uniforms. Mirrors the inline object previously in GalaxyCanvas.
-export function createUniforms() {
-  const uniforms: { [key: string]: any } = {
+export function createUniforms(): SceneUniforms & { [key: string]: any } {
+  const uniforms = {
     time: { value: 9 },
     resolution: { value: new THREE.Vector4() },
     duration: { value: 10 },

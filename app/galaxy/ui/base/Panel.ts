@@ -49,7 +49,7 @@ export abstract class Panel {
       fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
       fontSize: '14px',
       lineHeight: '1.5',
-      transition: 'opacity 300ms ease, transform 300ms ease',
+      transition: 'opacity 300ms ease',
       zIndex: '1000',
       pointerEvents: 'auto',
       userSelect: 'none',
@@ -75,7 +75,6 @@ export abstract class Panel {
     // Force reflow for transition
     void this.element.offsetHeight;
     this.element.style.opacity = '1';
-    this.element.style.transform = 'translateY(0)';
     this.isVisible = true;
   }
 
@@ -86,7 +85,6 @@ export abstract class Panel {
     if (!this.isVisible && this.element.style.display === 'none') return;
 
     this.element.style.opacity = '0';
-    this.element.style.transform = 'translateY(-10px)';
     
     // Wait for transition before hiding completely
     setTimeout(() => {
