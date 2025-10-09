@@ -34,6 +34,7 @@ export function LoadingScreen({
   onComplete,
   onDismiss,
   onError,
+  onSkip,
   skipAnimation = false,
   audioPreference = 'ask'
 }: LoadingScreenProps) {
@@ -117,14 +118,39 @@ export function LoadingScreen({
   );
 
   const handleSkip = useCallback(() => {
+    console.log('Skip button clicked - going directly to spiral galaxy');
+    
+    // Notify parent that skip was triggered FIRST (before starting galaxy)
+    if (onSkip) {
+      onSkip();
+    }
+    
+    // Start fade-out immediately
+    setIsFadingOut(true);
     setAnimationsDisabled(true);
+    
+    // Update state
     setState(prev => ({
       ...prev,
       currentPhase: LoadingPhase.COMPLETE,
       animationProgress: 1
     }));
-    completeWithParticleState();
-  }, [completeWithParticleState]);
+    
+    // Wait a tick for React to process the skipIntro state change before starting galaxy
+    setTimeout(() => {
+      // Start galaxy immediately (but keep loading screen mounted)
+      const particleState = buildStubParticleState();
+      onComplete(particleState, false); // false = don't dismiss loading screen yet
+      
+      // Wait for fade animation to complete before removing loading screen
+      setTimeout(() => {
+        console.log('Skip fade animation complete - dismissing loading screen');
+        if (onDismiss) {
+          onDismiss();
+        }
+      }, 3000); // Match fade duration
+    }, 50); // Small delay to let React process skipIntro state change
+  }, [buildStubParticleState, onComplete, onDismiss, onSkip]);
 
   const handleBegin = useCallback(() => {
     console.log('Begin button clicked - starting galaxy and fade out animations');

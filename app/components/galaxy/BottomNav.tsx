@@ -14,6 +14,7 @@ import React from 'react';
 interface NavButtonProps {
   initials: string;
   onClick?: () => void;
+  isActive?: boolean;
 }
 
 function NavButton({ initials, onClick }: NavButtonProps) {
@@ -65,7 +66,7 @@ function NavButton({ initials, onClick }: NavButtonProps) {
         className="absolute inset-0 rounded-full border-2 border-white/20 transition-all duration-300 group-hover:border-white/40"
         style={{
           backdropFilter: 'blur(12px)',
-          background: 'rgba(0, 0, 0, 0.05)',
+          background: 'rgba(0, 0, 0, 0.01)',
         }}
       />
       
@@ -75,7 +76,7 @@ function NavButton({ initials, onClick }: NavButtonProps) {
         style={{
           inset: '6px',
           backdropFilter: 'blur(12px)',
-          background: 'rgba(0, 0, 0, 0.05)',
+          background: 'rgba(0, 0, 0, 0.01)',
         }}
       />
       
@@ -94,24 +95,29 @@ function NavButton({ initials, onClick }: NavButtonProps) {
   );
 }
 
-export function BottomNav() {
+interface BottomNavProps {
+  onNavigate?: (stationName: string) => void;
+}
+
+export function BottomNav({ onNavigate }: BottomNavProps) {
   const [isVisible, setIsVisible] = React.useState(false);
 
   React.useEffect(() => {
-    // Fade in after intro animation completes (13 seconds)
+    // Fade in shortly after intro animation completes
     const timer = setTimeout(() => {
       setIsVisible(true);
-    }, 13000);
+    }, 2500);
 
     return () => clearTimeout(timer);
   }, []);
 
   const buttons = [
-    { initials: 'AB', label: 'Alpha Beta' },
-    { initials: 'SC', label: 'Stellar Core' },
-    { initials: 'PO', label: 'Particle Orbit' },
-    { initials: 'GH', label: 'Galaxy Hub' },
-    { initials: 'NX', label: 'Nexus' },
+    { initials: 'AB', label: 'Alpha Beta', station: 'Station Alpha' },
+    { initials: 'SC', label: 'Stellar Core', station: 'Station Stellar' },
+    { initials: 'PO', label: 'Particle Orbit', station: 'Station Particle' },
+    { initials: 'GH', label: 'Galaxy Hub', station: 'Station Galaxy' },
+    { initials: 'NX', label: 'Nexus', station: 'Station Nexus' },
+    { initials: 'CH', label: 'Chat', station: 'Station Chat' },
   ];
 
   return (
@@ -129,7 +135,12 @@ export function BottomNav() {
           <NavButton
             key={button.initials}
             initials={button.initials}
-            onClick={() => console.log(`Clicked: ${button.label}`)}
+            onClick={() => {
+              console.log(`Navigating to: ${button.station}`);
+              if (onNavigate) {
+                onNavigate(button.station);
+              }
+            }}
           />
         ))}
       </div>

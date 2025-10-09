@@ -17,6 +17,7 @@ export interface LoadingScreenProps {
   onComplete: (particleSystem: ParticleSystemState, dismissLoadingScreen?: boolean) => void;
   onDismiss?: () => void;
   onError: (error: LoadingScreenError) => void;
+  onSkip?: () => void;
   skipAnimation?: boolean;
   audioPreference?: 'enabled' | 'disabled' | 'ask';
 }

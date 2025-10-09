@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
+import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { fragmentSource, vertexSource } from './shaders';
-import { CAMERA_PRESETS } from './location_presets';
+import { CAMERA_PRESETS, type CameraPreset } from './location_presets';
 import { createCameraAnimator, CameraAnimator } from './camera_animator';
 import { createUniforms } from './core/createUniforms';
 import { createMaterial } from './core/createMaterial';
@@ -35,9 +36,15 @@ import type { SceneContext } from './scenes/Scene';
 
 interface GalaxyCanvasProps {
   loadingParticleState?: ParticleSystemState;
+  onNavigateReady?: (navigate: (stationName: string) => void) => void;
+  skipIntro?: boolean;
 }
 
-export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps) {
+export default function GalaxyCanvas({
+  loadingParticleState,
+  onNavigateReady,
+  skipIntro = false,
+}: GalaxyCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [isClient, setIsClient] = useState(false);
   const cameraAnimatorRef = useRef<CameraAnimator | null>(null);
@@ -47,9 +54,13 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
   const startIntroFnRef = useRef<() => void>(() => {});
   const currentSceneRef = useRef<{ stop: () => void; dispose: () => void } | null>(null);
   const currentSceneNameRef = useRef<string>('Loading');
-  const currentPresetNameRef = useRef<string | null>(null);
   // Guard to avoid double init in React 18 StrictMode dev (mount -> unmount -> remount)
   const didInitRef = useRef(false);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const lockCameraToPresetRef = useRef<(preset?: CameraPreset) => void>(() => {});
+  const overviewPresetRef = useRef<CameraPreset | null>(null);
+  const introSequenceEnabledRef = useRef<boolean>(ENABLE_INTRO_SEQUENCE);
 
   // Initialize GalaxyStateManager (NEW - manager system)
   const stateManager = useGalaxyStateManager({
@@ -58,14 +69,40 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
     loadingProgress: 0,
   });
 
+  const finalizeIntroInstantly = useCallback(() => {
+    const overviewPreset = overviewPresetRef.current;
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+
+    if (!overviewPreset || !camera || !controls) {
+      return;
+    }
+
+    try {
+      lockCameraToPresetRef.current?.(overviewPreset);
+    } catch (error) {
+      console.warn('[GalaxyCanvas] Failed to lock camera during intro skip fallback', error);
+      camera.position.set(overviewPreset.position.x, overviewPreset.position.y, overviewPreset.position.z);
+      controls.target.set(overviewPreset.target.x, overviewPreset.target.y, overviewPreset.target.z);
+      controls.update();
+    }
+
+    currentSceneNameRef.current = overviewPreset.name;
+  }, []);
+
   const tryStartIntro = useCallback(() => {
-    if (!ENABLE_INTRO_SEQUENCE) return;
     if (introTriggeredRef.current) return;
     if (!introReadyRef.current) return;
     if (!loadingParticleStateRef.current) return;
     introTriggeredRef.current = true;
+
+    if (!introSequenceEnabledRef.current) {
+      finalizeIntroInstantly();
+      return;
+    }
+
     startIntroFnRef.current();
-  }, []);
+  }, [finalizeIntroInstantly]);
 
   // Hydration-safe effect
   useEffect(() => {
@@ -93,27 +130,24 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
     if (!el) return;
 
     // Initialize SceneManager (NEW - replaces manual Three.js setup)
-    const sceneManager = new SceneManager(el);
+  const sceneManager = new SceneManager(el);
     const renderer = sceneManager.getRenderer();
     const scene = sceneManager.getScene();
     const camera = sceneManager.getCamera();
     const controls = sceneManager.getControls();
 
+  cameraRef.current = camera;
+  controlsRef.current = controls;
+
     // Configure renderer for galaxy scene
     renderer.autoClear = false;
 
-    // Apply Start preset if available, otherwise fall back to Overview
+    // Apply Start preset if available, otherwise fall back to previous default
     const startPreset = CAMERA_PRESETS.find(p => p.name === 'Start');
-    const overviewPresetForInit = CAMERA_PRESETS.find(p => p.name === 'Overview');
     if (startPreset) {
       camera.position.set(startPreset.position.x, startPreset.position.y, startPreset.position.z);
-      currentPresetNameRef.current = startPreset.name;
-    } else if (overviewPresetForInit) {
-      camera.position.set(overviewPresetForInit.position.x, overviewPresetForInit.position.y, overviewPresetForInit.position.z);
-      currentPresetNameRef.current = overviewPresetForInit.name;
     } else {
-      camera.position.set(-122.1, 246.1, 390.5);
-      currentPresetNameRef.current = null;
+      camera.position.set(59.3, 196, 355);
     }
 
     // Initialize camera animator
@@ -130,6 +164,8 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
     const overviewPreset = CAMERA_PRESETS.find(p => p.name === 'Overview');
     const closeUpPreset = CAMERA_PRESETS.find(p => /close( |-)up/i.test(p.name) || p.name === 'Close Up' || p.name === 'CloseUp');
 
+    overviewPresetRef.current = overviewPreset ?? null;
+
     const lockCameraToPreset = (preset = overviewPreset) => {
       if (!preset) {
         return;
@@ -140,20 +176,13 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
       camera.position.set(preset.position.x, preset.position.y, preset.position.z);
       controls.target.set(preset.target.x, preset.target.y, preset.target.z);
       controls.update();
-      
-      // Safely call saveState if available (wrapped in try-catch for initialization issues)
-      try {
-        const maybeSave = (controls as unknown as { saveState?: () => void }).saveState;
-        if (typeof maybeSave === 'function') {
-          maybeSave();
-        }
-      } catch (e) {
-        // Ignore saveState errors during initialization
+      const maybeSave = (controls as unknown as { saveState?: () => void }).saveState;
+      if (typeof maybeSave === 'function') {
+        maybeSave();
       }
-      
-      // Update current preset tracker
-      currentPresetNameRef.current = preset.name;
     };
+
+    lockCameraToPresetRef.current = lockCameraToPreset;
 
     // Uniforms & material
     const uniforms = createUniforms();
@@ -212,16 +241,6 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
     });
 
     const presetButtonsPanel = new PresetButtonsPanel(el, cameraAnimator);
-    // Override preset buttons to track current preset
-    const originalButtons = presetButtonsPanel['buttons'];
-    if (originalButtons) {
-      originalButtons.forEach((btn: HTMLButtonElement) => {
-        btn.addEventListener('click', () => {
-          const idx = parseInt(btn.dataset.preset || '0', 10);
-          currentPresetNameRef.current = CAMERA_PRESETS[idx].name;
-        });
-      });
-    }
     uiManager.addPanel('presetButtons', presetButtonsPanel, {
       dock: 'top-left', offsetX: 20, offsetY: 20, minWidth: 240, order: 1, stackGroup: 'left-top', gap: 20
     });
@@ -279,13 +298,13 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
       dock: 'top-left', offsetX: 20, offsetY: 20, minWidth: 340, order: 2, stackGroup: 'left-top', gap: 20
     });
 
-    const statusPanel = new StatusPanel(el, {
+        const statusPanel = new StatusPanel(el, {
       getPhaseMix: () => uniforms.phaseMix.value,
       getDyingMix: () => uniforms.dyingMix.value,
       getFromPath: () => uniforms.fromPathMode.value as PathMode,
       getToPath: () => uniforms.toPathMode.value as PathMode,
       getPathMix: () => uniforms.pathMix.value,
-      getCurrentPresetName: () => currentPresetNameRef.current,
+      getCurrentPresetName: () => cameraAnimator.getCurrentPresetName(),
       getCurrentScene: () => currentSceneNameRef.current,
     });
     uiManager.addPanel('status', statusPanel, {
@@ -299,40 +318,29 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
     uiManager.showPanel('path');
     uiManager.showPanel('status');
     
-    // Force initial panel updates
+    // Force initial update to test if update methods work
+    console.log('[Init] Testing panel updates - camera:', camera.position, 'controls:', controls.target);
     cameraInfoPanel.update({ camera, controls });
     statusPanel.update({});
     phasePanel.update({});
     pathPanel.update({});
 
-    // Helper to check if camera is close to a preset
-    const isCameraAtPreset = (presetName: string | null): boolean => {
-      if (!presetName) return false;
-      const preset = CAMERA_PRESETS.find(p => p.name === presetName);
-      if (!preset) return false;
-      
-      const positionDiff = camera.position.distanceTo(new THREE.Vector3(preset.position.x, preset.position.y, preset.position.z));
-      const targetDiff = controls.target.distanceTo(new THREE.Vector3(preset.target.x, preset.target.y, preset.target.z));
-      
-      // Threshold: within 5 units is considered "at preset"
-      return positionDiff < 5 && targetDiff < 5;
-    };
-
     // Always keep UI panels in sync with live values, independent of asset loading
+    let updateFrameCount = 0;
     const removeUIPanelsUpdate = animationManager.addFrameCallback(() => {
       controls.update();
-      
-      // Detect free camera movement
-      if (currentPresetNameRef.current && !cameraAnimator.isAnimating()) {
-        if (!isCameraAtPreset(currentPresetNameRef.current)) {
-          currentPresetNameRef.current = null; // Switch to free camera
-        }
-      }
-      
       cameraInfoPanel.update({ camera, controls });
       statusPanel.update({});
       phasePanel.update({});
       pathPanel.update({});
+      
+      // Debug: Log every 60 frames to verify updates are happening
+      if (updateFrameCount++ % 60 === 0) {
+        console.log('[UI Update] Frame:', updateFrameCount, 
+                    'Camera:', camera.position.x.toFixed(1), camera.position.y.toFixed(1), camera.position.z.toFixed(1),
+                    'phaseMix:', uniforms.phaseMix.value.toFixed(2),
+                    'dyingMix:', uniforms.dyingMix.value.toFixed(2));
+      }
     });
 
     // Textures from Next public/
@@ -355,11 +363,24 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
       material.uniforms.posTex.value = texture;
       
       // Register animation callbacks (NEW - replaces createAnimationLoop)
+      let frameCount = 0;
       const renderCallback = (deltaTime: number) => {
         // Controls + panel updates handled by UI frame callback above
         
+        // Debug: Log panel updates every 120 frames (~2 seconds)
+        if (frameCount % 120 === 0) {
+          console.log('[Panels] Camera:', camera.position.toArray(), 'Target:', controls.target.toArray());
+          console.log('[Panels] Phase:', uniforms.phaseMix.value, 'Dying:', uniforms.dyingMix.value);
+          console.log('[Panels] Path from/to/mix:', uniforms.fromPathMode.value, uniforms.toPathMode.value, uniforms.pathMix.value);
+        }
+        
         // Update uniforms time (FIXED: use constant 0.05 per frame like original)
         uniforms.time.value += 0.05;
+        
+        // Debug logging every 60 frames (~1 second)
+        if (frameCount++ % 60 === 0) {
+          console.log('[RenderLoop] Frame:', frameCount, 'Time:', uniforms.time.value.toFixed(2), 'DeltaTime:', deltaTime.toFixed(4));
+        }
         
         // Sync debug GUI settings to uniforms (FIXED: restore GUI sync)
         uniforms.fdAlpha.value = settings.fdAlpha;
@@ -391,9 +412,7 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
       animationManager.addFrameCallback(renderCallback);
       
       introReadyRef.current = true;
-      if (ENABLE_INTRO_SEQUENCE) {
-        tryStartIntro();
-      }
+      tryStartIntro();
     });
 
     // NOTE: Window resize is now handled automatically by SceneManager
@@ -416,19 +435,7 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
     const introScene = new Intro();
     introScene.init(sceneContext);
     currentSceneRef.current = introScene;
-    currentSceneNameRef.current = 'Intro';
-    function startIntro() { 
-      currentSceneNameRef.current = 'Intro (Active)';
-      // Intro starts at Close Up preset
-      currentPresetNameRef.current = closeUpPreset?.name || null;
-      introScene.start();
-      
-      // After intro camera animation to Overview completes (12 seconds), preset is set by lockCameraToPreset
-      // After full intro completes (13 seconds), switch to Main scene
-      setTimeout(() => {
-        currentSceneNameRef.current = 'Main';
-      }, 13000);
-    }
+    function startIntro() { introScene.start(); }
     startIntroFnRef.current = startIntro;
   // Defer startIntro until after core textures/loop ready and Begin clicked
 
@@ -462,8 +469,78 @@ export default function GalaxyCanvas({ loadingParticleState }: GalaxyCanvasProps
         try { currentSceneRef.current.dispose(); } catch {}
         currentSceneRef.current = null;
       }
+      cameraRef.current = null;
+      controlsRef.current = null;
+      overviewPresetRef.current = null;
+  lockCameraToPresetRef.current = () => {};
+      introReadyRef.current = false;
+      introTriggeredRef.current = false;
     };
-  }, [isClient, tryStartIntro, stateManager]);
+  }, [isClient, stateManager, tryStartIntro]);
+
+  useEffect(() => {
+    introSequenceEnabledRef.current = ENABLE_INTRO_SEQUENCE && !skipIntro;
+
+    if (!introSequenceEnabledRef.current && introReadyRef.current && !introTriggeredRef.current) {
+      introTriggeredRef.current = true;
+      finalizeIntroInstantly();
+    }
+  }, [skipIntro, finalizeIntroInstantly]);
+
+  const handleExternalNavigate = useCallback(
+    async (stationName: string) => {
+      const animator = cameraAnimatorRef.current;
+      if (!animator) {
+        console.warn('[GalaxyCanvas] Navigation requested before camera animator ready');
+        return;
+      }
+
+      const preset = CAMERA_PRESETS.find((p) => p.name === stationName);
+      if (!preset) {
+        console.warn(`[GalaxyCanvas] Unknown station "${stationName}" requested`);
+        return;
+      }
+
+      currentSceneNameRef.current = stationName;
+
+      try {
+        await animator.animateWithStyle(preset, 'smooth');
+      } catch (error) {
+        console.error('[GalaxyCanvas] Failed to animate to preset', error);
+        animator.stopAnimation();
+        const camera = cameraRef.current;
+        const controls = controlsRef.current;
+        if (camera && controls) {
+          camera.position.set(preset.position.x, preset.position.y, preset.position.z);
+          controls.target.set(preset.target.x, preset.target.y, preset.target.z);
+          controls.update();
+        }
+      } finally {
+        try {
+          lockCameraToPresetRef.current?.(preset);
+        } catch (error) {
+          console.warn('[GalaxyCanvas] Unable to lock camera after navigation', error);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!onNavigateReady || !cameraAnimatorRef.current) {
+      return;
+    }
+
+    onNavigateReady(handleExternalNavigate);
+
+    return () => {
+      if (onNavigateReady) {
+        onNavigateReady((station) => {
+          console.warn(`[GalaxyCanvas] Navigation unavailable after unmount for "${station}"`);
+        });
+      }
+    };
+  }, [handleExternalNavigate, onNavigateReady]);
 
   if (!isClient) {
     return <div style={{ width: '100%', height: '100vh', background: '#000' }} />;

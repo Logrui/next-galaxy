@@ -13,6 +13,7 @@ export class CameraAnimator {
   private camera: THREE.Camera;
   private controls: any;
   private currentTween: gsap.core.Tween | null = null;
+  private currentPresetName: string | null = null;
 
   constructor(camera: THREE.Camera, controls: any) {
     this.camera = camera;
@@ -26,6 +27,7 @@ export class CameraAnimator {
     preset: CameraPreset, 
     options: AnimationOptions = {}
   ): Promise<void> {
+    this.currentPresetName = preset.name;
     return this.animateToPositionAndTarget(
       preset.position.x,
       preset.position.y,
@@ -35,6 +37,10 @@ export class CameraAnimator {
       preset.target.z,
       options
     );
+  }
+
+  getCurrentPresetName(): string | null {
+    return this.currentPresetName;
   }
 
   /**

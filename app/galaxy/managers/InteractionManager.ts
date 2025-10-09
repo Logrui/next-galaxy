@@ -145,7 +145,8 @@ export class InteractionManager {
 
     // Dispose of input events
     if (this.inputEvents) {
-      this.inputEvents.dispose();
+      // simple-input-events doesn't have a dispose method, just remove reference
+      // The library will clean up when the element is removed
       this.inputEvents = null;
     }
 

@@ -279,7 +279,7 @@ export function useAccessibility(phase: LoadingPhase, progress: number) {
         aria-label="Skip loading animation and proceed directly to application"
         aria-describedby="skip-button-help"
       >
-        Skip Animation
+        <span style={{ opacity: 0 }}>Skip Animation</span>
         <span id="skip-button-help" className="sr-only">
           Press Enter or Space to skip the loading animation and go directly to the main application
         </span>

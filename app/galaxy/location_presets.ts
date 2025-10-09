@@ -23,6 +23,42 @@ export const CAMERA_PRESETS: CameraPreset[] = [
     description: "Default elevated overview of the galaxy"
   },
   {
+    name: "Station Alpha",
+    position: { x: 180, y: 0, z: 280 },
+    target: { x: 0, y: 0, z: 0 },
+    description: "Alpha Beta - Northern sector view"
+  },
+  {
+    name: "Station Stellar",
+    position: { x: -200, y: 0, z: 220 },
+    target: { x: 0, y: 0, z: 0 },
+    description: "Stellar Core - Western observation point"
+  },
+  {
+    name: "Station Particle",
+    position: { x: 150, y: 0, z: 300 },
+    target: { x: 0, y: 0, z: 0 },
+    description: "Particle Orbit - Southern quadrant"
+  },
+  {
+    name: "Station Galaxy",
+    position: { x: -180, y: 0, z: -250 },
+    target: { x: 0, y: 0, z: 0 },
+    description: "Galaxy Hub - Eastern edge station"
+  },
+  {
+    name: "Station Nexus",
+    position: { x: 100, y: 0, z: -280 },
+    target: { x: 0, y: 0, z: 0 },
+    description: "Nexus - Upper central viewpoint"
+  },
+  {
+    name: "Station Chat",
+    position: { x: 0, y: 150, z: -350 },
+    target: { x: 0, y: 0, z: 0 },
+    description: "Communications Relay - Galactic network access"
+  },
+  {
     name: "Top Down",
     position: { x: 407.2, y: 298.2, z: 205 },
     target: { x: 0, y: 0, z: 0 },

@@ -57,21 +57,21 @@ export class Intro implements IScene {
 
     // Camera refine (animate into exact Close Up framing if preset defined)
     if (closeUpPreset) {
-      cameraAnimator.animateToPreset(closeUpPreset, { duration: 0.8, ease: 'power2.inOut' }).catch(() => {});
+      cameraAnimator.animateToPreset(closeUpPreset, { duration: 0.5, ease: 'power2.inOut' }).catch(() => {});
     }
 
-    // Transition to Initial State (Dying Star + Vortex) after 0.5s
+    // Transition to Initial State (Dying Star + Vortex) after 0.3s
     setTimeout(() => {
       // Keep phaseMix at 0.0 (Galaxy), only add dying effect
-      parameterManager.transitionToParameters({ dyingMix: 1.0 }, 500); // Normal -> Dying
-    }, 500);
+      parameterManager.transitionToParameters({ dyingMix: 1.0 }, 300); // Normal -> Dying
+    }, 300);
 
-    // Boundary 1 (t=6s): remove dying effect and transition to Spiral
+    // Boundary 1 (t=3s): remove dying effect and transition to Spiral - FASTER
     setTimeout(() => {
       // Remove dying effect (Galaxy stays at phaseMix=0.0)
-      parameterManager.transitionToParameters({ dyingMix: 0.0 }, 600);
-      // Vortex -> Spiral path transition (800ms)
-      pathPanel.setMode(1, 800);
+      parameterManager.transitionToParameters({ dyingMix: 0.0 }, 400);
+      // Vortex -> Spiral path transition (1500ms for smoother morph)
+      pathPanel.setMode(1, 1500);
 
       if (overviewPreset) {
         const startPos = camera.position.clone();
@@ -81,7 +81,7 @@ export class Intro implements IScene {
         let fallbackTriggered = false;
         cameraAnimator
           .animateToPreset(overviewPreset, {
-            duration: 6000,
+            duration: 4000, // Faster camera movement
             ease: 'power2.inOut',
             onUpdate: () => {},
             onComplete: () => {
@@ -104,7 +104,7 @@ export class Intro implements IScene {
               cameraAnimator.stopAnimation();
               const t0 = performance.now();
               const step = (now: number) => {
-                const t = Math.min(1, (now - t0) / 6000);
+                const t = Math.min(1, (now - t0) / 4000); // Match new duration
                 const easeT = t * t * (3 - 2 * t);
                 camera.position.lerpVectors(startPos, endPos, easeT);
                 controls.target.lerpVectors(startTarget, endTarget, easeT);
@@ -119,7 +119,7 @@ export class Intro implements IScene {
         };
         requestAnimationFrame(verify);
       }
-    }, 6000);
+    }, 3000); // Start camera movement at 3s instead of 6s
 
     // Spiral path is now the final "normal" galaxy state
     // No transition to Base path - Spiral remains throughout

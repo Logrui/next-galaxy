@@ -41,6 +41,8 @@ export class CameraInfoPanel extends Panel {
       targetY: el.querySelector('[data-target-y]') as HTMLSpanElement,
       targetZ: el.querySelector('[data-target-z]') as HTMLSpanElement,
     };
+    
+    console.log('[CameraInfoPanel] createElement - spans:', this.spans);
 
     return el;
   }
@@ -60,10 +62,12 @@ export class CameraInfoPanel extends Panel {
    */
   update(data: unknown): void {
     if (typeof data !== 'object' || data === null || !('camera' in data) || !('controls' in data)) {
+      console.log('[CameraInfoPanel] update - invalid data:', data);
       return;
     }
 
     const { camera, controls } = data as { camera: THREE.PerspectiveCamera; controls: OrbitControls };
+    console.log('[CameraInfoPanel] update - camera pos:', camera.position, 'target:', controls.target);
 
     // Try updating directly via querySelector (bypass cached spans)
     const camX = this.element.querySelector('[data-cam-x]');
@@ -74,6 +78,7 @@ export class CameraInfoPanel extends Panel {
     const targetZ = this.element.querySelector('[data-target-z]');
     
     if (!camX || !camY || !camZ || !targetX || !targetY || !targetZ) {
+      console.error('[CameraInfoPanel] Cannot find span elements!', { camX, camY, camZ, targetX, targetY, targetZ });
       return;
     }
 
@@ -91,6 +96,8 @@ export class CameraInfoPanel extends Panel {
     targetX.textContent = tx.toString();
     targetY.textContent = ty.toString();
     targetZ.textContent = tz.toString();
+    
+    console.log('[CameraInfoPanel] Updated values:', { rx, ry, rz, tx, ty, tz });
   }
 }
 
