@@ -82,11 +82,19 @@ export default function Page() {
 
   return (
     <main className="relative h-screen w-full overflow-hidden bg-black text-white">
-      <GalaxyCanvas 
-        loadingParticleState={particleState ?? undefined}
-        onNavigateReady={handleNavigateReady}
-        skipIntro={skipIntro}
-      />
+      {/* GalaxyCanvas hidden during loading, then shown and receives focus */}
+      <div style={{ 
+        position: 'absolute', 
+        inset: 0,
+        visibility: isLoading ? 'hidden' : 'visible',
+        zIndex: isLoading ? -1 : 1
+      }}>
+        <GalaxyCanvas 
+          loadingParticleState={particleState ?? undefined}
+          onNavigateReady={handleNavigateReady}
+          skipIntro={skipIntro}
+        />
+      </div>
 
       {!isLoading && <BottomNav onNavigate={handleNavigateToStation} />}
       
@@ -99,36 +107,18 @@ export default function Page() {
         />
       )}
 
-      {isLoading && portalTarget
-        ? createPortal(
-            <div className="pointer-events-auto fixed inset-0 z-[4000]">
-              <LoadingOverlay 
-                onComplete={handleLoadingComplete} 
-                onDismiss={handleLoadingDismiss}
-                onError={handleLoadingError}
-                onSkip={() => {
-                  console.log('Page: Skip animation triggered');
-                  setSkipIntro(true);
-                }}
-                skipAnimation={skipIntro}
-              />
-            </div>,
-            portalTarget
-          )
-        : isLoading && (
-            <div className="pointer-events-auto absolute inset-0 z-[4000]">
-              <LoadingOverlay 
-                onComplete={handleLoadingComplete} 
-                onDismiss={handleLoadingDismiss}
-                onError={handleLoadingError}
-                onSkip={() => {
-                  console.log('Page: Skip animation triggered');
-                  setSkipIntro(true);
-                }}
-                skipAnimation={skipIntro}
-              />
-            </div>
-          )}
+      {isLoading && (
+        <LoadingOverlay 
+          onComplete={handleLoadingComplete} 
+          onDismiss={handleLoadingDismiss}
+          onError={handleLoadingError}
+          onSkip={() => {
+            console.log('Page: Skip animation triggered');
+            setSkipIntro(true);
+          }}
+          skipAnimation={skipIntro}
+        />
+      )}
     </main>
   );
 }

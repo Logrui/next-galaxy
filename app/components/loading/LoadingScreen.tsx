@@ -396,7 +396,7 @@ export function LoadingScreen({
 
   return (
     <div
-      className="fixed inset-0 z-[3000] flex items-center justify-center text-white overflow-hidden"
+      className="fixed inset-0 z-[5001] flex items-center justify-center text-white overflow-hidden"
       data-testid="loading-screen"
       aria-label="Loading application"
       role="progressbar"
