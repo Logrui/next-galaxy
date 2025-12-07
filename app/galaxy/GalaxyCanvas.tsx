@@ -37,12 +37,14 @@ import type { SceneContext } from './scenes/Scene';
 interface GalaxyCanvasProps {
   loadingParticleState?: ParticleSystemState;
   onNavigateReady?: (navigate: (stationName: string) => void) => void;
+  onStationChange?: (stationName: string) => void;
   skipIntro?: boolean;
 }
 
 export default function GalaxyCanvas({
   loadingParticleState,
   onNavigateReady,
+  onStationChange,
   skipIntro = false,
 }: GalaxyCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -240,7 +242,12 @@ export default function GalaxyCanvas({
       dock: 'top-left', offsetX: 20, offsetY: 20, minWidth: 200, order: 0, stackGroup: 'left-top', gap: 20
     });
 
-    const presetButtonsPanel = new PresetButtonsPanel(el, cameraAnimator);
+    const presetButtonsPanel = new PresetButtonsPanel(el, cameraAnimator, (preset) => {
+      // If a preset starts with "Station", treat it as a station visit
+      if (preset.name.startsWith("Station") && onStationChange) {
+        onStationChange(preset.name);
+      }
+    });
     uiManager.addPanel('presetButtons', presetButtonsPanel, {
       dock: 'top-left', offsetX: 20, offsetY: 20, minWidth: 240, order: 1, stackGroup: 'left-top', gap: 20
     });
@@ -476,7 +483,7 @@ export default function GalaxyCanvas({
       introReadyRef.current = false;
       introTriggeredRef.current = false;
     };
-  }, [isClient, stateManager, tryStartIntro]);
+  }, [isClient, stateManager, tryStartIntro, onStationChange]);
 
   useEffect(() => {
     introSequenceEnabledRef.current = ENABLE_INTRO_SEQUENCE && !skipIntro;

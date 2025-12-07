@@ -23,7 +23,6 @@ import {
 } from './types';
 import AudioController from './AudioController';
 import { AudioControllerConfig } from './audio-types';
-import { BeginButton } from './BeginButton';
 import {
   getAssetManager,
   loadEssentialAssets,
@@ -34,6 +33,7 @@ export function LoadingScreen({
   onComplete,
   onDismiss,
   onError,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   onSkip,
   skipAnimation = false,
   audioPreference = 'ask'
@@ -56,17 +56,12 @@ export function LoadingScreen({
     webglSupported: true
   });
 
-  const [awaitingBegin, setAwaitingBegin] = useState(false); // Will be set to true after loading completes
-  const [loadingComplete, setLoadingComplete] = useState(false);
-  const [animationsDisabled, setAnimationsDisabled] = useState(() => !!skipAnimation);
+  const [awaitingBegin, setAwaitingBegin] = useState(false);
+  const [animationsDisabled] = useState(() => !!skipAnimation);
   const [isFadingOut, setIsFadingOut] = useState(false);
-  const [isProgressFadingOut, setIsProgressFadingOut] = useState(false);
   const [debugPanelOpen, setDebugPanelOpen] = useState(() => process.env.NODE_ENV !== 'production');
-  const [canvasStyleDebug, setCanvasStyleDebug] = useState<
-    { zIndex: string; pointerEvents: string; position: string } | null
-  >(null);
 
-  const { currentPhase, animationProgress, assetsLoaded, userInteracted } = state;
+  const { currentPhase, animationProgress } = state;
 
   const accessibility = useAccessibility(
     currentPhase,
@@ -117,66 +112,35 @@ export function LoadingScreen({
     [onComplete, buildStubParticleState]
   );
 
-  const handleSkip = useCallback(() => {
-    console.log('Skip button clicked - going directly to spiral galaxy');
-    
-    // Notify parent that skip was triggered FIRST (before starting galaxy)
-    if (onSkip) {
-      onSkip();
-    }
-    
-    // Start fade-out immediately
-    setIsFadingOut(true);
-    setAnimationsDisabled(true);
-    
-    // Update state
-    setState(prev => ({
-      ...prev,
-      currentPhase: LoadingPhase.COMPLETE,
-      animationProgress: 1
-    }));
-    
-    // Wait a tick for React to process the skipIntro state change before starting galaxy
-    setTimeout(() => {
-      // Start galaxy immediately (but keep loading screen mounted)
-      const particleState = buildStubParticleState();
-      onComplete(particleState, false); // false = don't dismiss loading screen yet
-      
-      // Wait for fade animation to complete before removing loading screen
-      setTimeout(() => {
-        console.log('Skip fade animation complete - dismissing loading screen');
-        if (onDismiss) {
-          onDismiss();
-        }
-      }, 3000); // Match fade duration
-    }, 50); // Small delay to let React process skipIntro state change
-  }, [buildStubParticleState, onComplete, onDismiss, onSkip]);
 
   const handleBegin = useCallback(() => {
-    console.log('Begin button clicked - starting galaxy and fade out animations');
+    console.log('Begin clicked - starting galaxy and fade out animations');
+
+    // User interaction confirmed - enable audio if preferences allow
+    setState(prev => ({ ...prev, userInteracted: true }));
     
-    // Start fade-out animations immediately
     setIsFadingOut(true);
     
-    // Update state
     setState(prev => ({
       ...prev,
       currentPhase: LoadingPhase.COMPLETE,
       animationProgress: 1
     }));
     
-    // Start galaxy immediately (but keep loading screen mounted)
     const particleState = buildStubParticleState();
-    onComplete(particleState, false); // false = don't dismiss loading screen yet
+    onComplete(particleState, false);
     
-    // Wait for all fade animations to complete before removing loading screen
     setTimeout(() => {
-      console.log('Fade animations complete - dismissing loading screen');
       if (onDismiss) {
         onDismiss();
       }
-    }, 3000); // Match total fade duration (1800ms delay + 1200ms fade)
+    }, 3000);
   }, [buildStubParticleState, onComplete, onDismiss]);
+
+  const handleContinueWithoutAudio = useCallback(() => {
+    setAudioPreferenceState('disabled');
+    handleBegin();
+  }, [handleBegin]);
 
   // WebGL capability check
   useEffect(() => {
@@ -217,7 +181,6 @@ export function LoadingScreen({
     };
   }, []);
 
-  // respond to external audio preference changes
   useEffect(() => {
     setAudioPreferenceState(audioPreference);
     setState(prev => ({
@@ -239,7 +202,7 @@ export function LoadingScreen({
       
       setState(prev => ({
         ...prev,
-        userInteracted: false, // Will be set when user clicks BEGIN
+        userInteracted: false,
         currentPhase: LoadingPhase.LOADING_ASSETS,
         assetsLoaded: {
           ...prev.assetsLoaded,
@@ -291,7 +254,6 @@ export function LoadingScreen({
 
       cleanupAssetProgress();
 
-      // Preload optional assets
       preloadAssets()
         .then(() => {
           setState(prev => ({
@@ -304,23 +266,16 @@ export function LoadingScreen({
           }));
         })
         .catch(err => {
-          if (process.env.NODE_ENV !== 'production') {
-            console.warn('[LoadingScreen] optional asset preload issue', err);
-          } else {
-            console.warn('Optional asset preload issue:', err);
-          }
+          console.warn('Optional asset preload issue:', err);
         });
 
-      // Random delay between 3-6 seconds before showing BEGIN button
-      const loadingDelay = 3000 + Math.random() * 3000; // 3000ms + (0-3000ms) = 3-6 seconds
-      console.log(`LoadingScreen: Assets loaded - waiting ${(loadingDelay / 1000).toFixed(1)}s before showing BEGIN button`);
+      // Simulation of loading process for UI demo purposes
+      const loadingDelay = 4000;
       
-      // Easing function for non-linear progress (ease-out cubic)
       const easeOutCubic = (t: number): number => {
         return 1 - Math.pow(1 - t, 3);
       };
       
-      // Start with 0 progress and keep phase as LOADING_ASSETS to show progress animation
       setState(prev => ({
         ...prev,
         assetsLoaded: {
@@ -329,7 +284,6 @@ export function LoadingScreen({
         }
       }));
       
-      // Animate progress bar over the loading delay with easing
       const startTime = Date.now();
       const animateProgress = () => {
         const elapsed = Date.now() - startTime;
@@ -347,21 +301,12 @@ export function LoadingScreen({
         if (linearProgress < 1) {
           requestAnimationFrame(animateProgress);
         } else {
-          // Progress complete, fade out progress bar then show BEGIN button
-          console.log('LoadingScreen: Fading out progress bar');
-          setIsProgressFadingOut(true);
-          
-          // Wait for fade-out animation to complete before showing BEGIN button
-          setTimeout(() => {
-            console.log('LoadingScreen: Showing BEGIN button');
-            setLoadingComplete(true);
-            setAwaitingBegin(true);
-            setState(prev => ({
-              ...prev,
-              currentPhase: LoadingPhase.TRANSITIONING,
-              animationProgress: 1
-            }));
-          }, 600); // Match fade-out duration
+          setAwaitingBegin(true);
+          setState(prev => ({
+            ...prev,
+            currentPhase: LoadingPhase.TRANSITIONING,
+            animationProgress: 1
+          }));
         }
       };
       
@@ -394,13 +339,20 @@ export function LoadingScreen({
       ? state.assetsLoaded.totalProgress
       : state.animationProgress;
 
+  // Circle properties
+  const radius = 120;
+  const circumference = 2 * Math.PI * radius;
+
+  // Calculate percentage for display (0-100)
+  const percentage = Math.round(ringProgress * 100);
+
   return (
     <div
       className="fixed inset-0 z-[5001] flex items-center justify-center text-white overflow-hidden"
       data-testid="loading-screen"
       aria-label="Loading application"
       role="progressbar"
-      aria-valuenow={Math.round(ringProgress * 100)}
+      aria-valuenow={percentage}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-live="polite"
@@ -408,9 +360,6 @@ export function LoadingScreen({
       style={{
         background: '#000',
         ...accessibility.getAccessibilityStyles(),
-        ...(process.env.NODE_ENV !== 'production'
-          ? { boxShadow: 'inset 0 0 0 4px rgba(56, 189, 248, 0.45)' }
-          : undefined),
         opacity: isFadingOut ? 0 : 1,
         transition: isFadingOut ? 'opacity 1200ms ease-out 1800ms' : 'none'
       }}
@@ -418,125 +367,112 @@ export function LoadingScreen({
     >
       <accessibility.AnnouncementRegion />
 
-  <div className="relative z-[200] flex flex-col items-center justify-center w-full h-full px-6">
+      <div className="relative z-[200] flex flex-col items-center justify-center w-full h-full">
         <style jsx>{`
-          @keyframes fadeOutTitle {
-            from { opacity: 0.85; transform: translateX(-50%) translateY(0); }
-            to { opacity: 0; transform: translateX(-50%) translateY(-30px); }
+          @keyframes pulseRing {
+            0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.4); }
+            70% { box-shadow: 0 0 0 20px rgba(255, 255, 255, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
           }
-          @keyframes fadeOutButton {
+          @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+          }
+          @keyframes fadeOut {
             from { opacity: 1; transform: scale(1); }
-            to { opacity: 0; transform: scale(0.85); }
+            to { opacity: 0; transform: scale(0.9); }
           }
-          @keyframes fadeOutSkip {
-            from { opacity: 1; }
-            to { opacity: 0; }
+          .animate-pulse-ring {
+            animation: pulseRing 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
           }
-          @keyframes dotPulse {
-            0%, 20% { opacity: 0; }
-            50% { opacity: 1; }
-            100% { opacity: 0; }
+          .fade-in {
+            animation: fadeIn 0.8s ease-out forwards;
           }
-          .fade-out-title {
-            animation: fadeOutTitle 1000ms ease-out forwards;
-            animation-delay: 400ms;
-          }
-          .fade-out-button {
-            animation: fadeOutButton 800ms ease-out forwards;
-            animation-delay: 200ms;
-          }
-          .fade-out-skip {
-            animation: fadeOutSkip 600ms ease-out forwards;
-            animation-delay: 600ms;
-          }
-          .dot-1 { 
-            animation: dotPulse 1.4s infinite; 
-            animation-delay: 0s; 
-          }
-          .dot-2 { 
-            animation: dotPulse 1.4s infinite; 
-            animation-delay: 0.2s; 
-          }
-          .dot-3 { 
-            animation: dotPulse 1.4s infinite; 
-            animation-delay: 0.4s; 
-          }
-          @keyframes fadeInButton {
-            from { opacity: 0; transform: translateY(30px) scale(0.95); }
-            to { opacity: 1; transform: translateY(0) scale(1); }
-          }
-          @keyframes fadeOutProgress {
-            from { opacity: 1; }
-            to { opacity: 0; }
-          }
-          .fade-in-begin {
-            opacity: 0;
-            animation: fadeInButton 1200ms ease-out forwards;
-          }
-          .fade-out-progress {
-            animation: fadeOutProgress 600ms ease-out forwards;
+          .fade-out {
+            animation: fadeOut 0.8s ease-out forwards;
           }
         `}</style>
-        <div
-          className={`absolute top-36 left-1/2 -translate-x-1/2 text-4xl md:text-6xl tracking-[0.2em] uppercase text-white/85 select-none drop-shadow-[0_6px_24px_rgba(14,165,233,0.35)] transition-opacity ${isFadingOut ? 'fade-out-title' : ''}`}
-          aria-hidden
-        >
-          SYHC
+
+        {/* Circular Loading Indicator */}
+        <div className={`relative flex items-center justify-center transition-all duration-700 ${isFadingOut ? 'fade-out' : ''}`}>
+          {/* SVG Ring */}
+          <div className="relative">
+            <svg
+              className="w-80 h-80 transform -rotate-90"
+              viewBox="0 0 260 260"
+            >
+              {/* Background Circle */}
+              <circle
+                cx="130"
+                cy="130"
+                r={radius}
+                fill="none"
+                stroke="rgba(255, 255, 255, 0.1)"
+                strokeWidth="2"
+              />
+              {/* Progress Circle */}
+              {!awaitingBegin && (
+                <circle
+                  cx="130"
+                  cy="130"
+                  r={radius}
+                  fill="none"
+                  stroke="rgba(255, 255, 255, 0.8)"
+                  strokeWidth="2"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={circumference - (ringProgress * circumference)}
+                  strokeLinecap="round"
+                  className="transition-all duration-300 ease-out"
+                />
+              )}
+            </svg>
+
+            {/* Center Content */}
+            <div className="absolute inset-0 flex items-center justify-center">
+              {awaitingBegin ? (
+                <button
+                  onClick={handleBegin}
+                  className="w-full h-full rounded-full flex items-center justify-center hover:bg-white/5 transition-colors group focus:outline-none"
+                  aria-label="Begin experience"
+                >
+                  <span className="text-2xl tracking-[0.3em] font-light text-white group-hover:scale-110 transition-transform duration-500">
+                    BEGIN
+                  </span>
+
+                  {/* Subtle animated ring when ready */}
+                  <div className="absolute inset-0 rounded-full border border-white/30 animate-pulse-ring pointer-events-none"></div>
+                </button>
+              ) : (
+                <span className="text-4xl font-light tracking-widest text-white tabular-nums">
+                  {percentage}%
+                </span>
+              )}
+            </div>
+          </div>
         </div>
 
-        {awaitingBegin ? (
-          <>
-            <div className={isFadingOut ? 'fade-out-button' : 'fade-in-begin'}>
-              <BeginButton
-                onClick={handleBegin}
-                disabled={!state.webglSupported || !loadingComplete || isFadingOut}
-                isLoading={!loadingComplete}
-              />
-            </div>
-            {loadingComplete && !animationsDisabled && (
-              <div className={isFadingOut ? 'fade-out-skip' : 'fade-in-begin'} style={{ animationDelay: '400ms' }}>
-                <accessibility.AccessibleSkipButton
-                  onSkip={handleSkip}
-                  visible={true}
-                />
-              </div>
-            )}
-          </>
-        ) : (
-          <div 
-            className={`flex flex-col items-center gap-9 ${isProgressFadingOut ? 'fade-out-progress' : ''}`}
-            data-testid="loading-progress"
-          >
-            <div className="flex flex-col items-center gap-5 text-center">
-              <span
-                data-testid="loading-phase"
-                className="text-xl tracking-[0.3em] text-white/80"
-              >
-                Loading Experience<span className="dot-1">.</span><span className="dot-2">.</span><span className="dot-3">.</span>
-              </span>
-            </div>
-
-            <div className="w-96 h-2.5 rounded-full bg-white/10 overflow-hidden">
-              <div
-                className="h-full bg-white/70 transition-[width] duration-500 ease-out"
-                style={{ width: `${Math.round(ringProgress * 100)}%` }}
-                aria-hidden
-              />
-            </div>
-
-            <span className="text-base tracking-[0.35em] text-white/65">
-              {Math.round(ringProgress * 100)}% READY
-            </span>
-          </div>
-        )}
+        {/* Bottom Text / Prompts */}
+        <div className={`absolute bottom-12 left-0 right-0 text-center transition-all duration-700 ${isFadingOut ? 'fade-out' : 'fade-in'}`}>
+          {awaitingBegin ? (
+            <button
+              onClick={handleContinueWithoutAudio}
+              className="text-xs tracking-[0.25em] text-white/40 hover:text-white/80 transition-colors uppercase py-4 px-8"
+            >
+              Continue without audio
+            </button>
+          ) : (
+            <p className="text-xs tracking-[0.25em] text-white/40 uppercase">
+              This website uses audio to enhance your experience
+            </p>
+          )}
+        </div>
 
         {!animationsDisabled && !awaitingBegin && (
-          <div className="absolute top-8 right-8">
+          <div className="absolute top-8 right-8 opacity-0">
+            {/* Audio controller initialized but hidden until start */}
             <AudioController config={audioConfig} phase={state.currentPhase} />
           </div>
         )}
-
-        {/* Audio preference handled automatically during load */}
       </div>
 
       {process.env.NODE_ENV !== 'production' && (
@@ -546,55 +482,17 @@ export function LoadingScreen({
             onClick={toggleDebugPanel}
             className="rounded-full border border-white/30 bg-black/70 px-3 py-1 text-[10px] uppercase tracking-[0.2em] text-white/70 transition-colors hover:border-white/60 hover:text-white"
           >
-            {debugPanelOpen ? 'Hide Loading Debug' : 'Show Loading Debug'}
+            {debugPanelOpen ? 'Hide Debug' : 'Show Debug'}
           </button>
           {debugPanelOpen && (
             <div className="mt-3 max-w-xs space-y-2 rounded-lg border border-white/25 bg-black/80 p-3 text-[10px] leading-relaxed text-white/80 shadow-lg backdrop-blur-sm">
               <div className="grid grid-cols-[auto,1fr] gap-x-2 gap-y-1">
-                <span className="text-white/50">awaitingBegin</span>
-                <span>{String(awaitingBegin)}</span>
-                <span className="text-white/50">animationsDisabled</span>
-                <span>{String(animationsDisabled)}</span>
-                <span className="text-white/50">phase</span>
+                <span className="text-white/50">Phase:</span>
                 <span>{currentPhase}</span>
-                <span className="text-white/50">progress</span>
-                <span>{animationProgress.toFixed(3)}</span>
-                <span className="text-white/50">ringProgress</span>
-                <span>{ringProgress.toFixed(3)}</span>
-                <span className="text-white/50">userInteracted</span>
-                <span>{String(userInteracted)}</span>
-                <span className="text-white/50">audioPref</span>
+                <span className="text-white/50">Progress:</span>
+                <span>{percentage}%</span>
+                <span className="text-white/50">Audio:</span>
                 <span>{audioPreferenceState}</span>
-                <span className="text-white/50">skipProp</span>
-                <span>{String(skipAnimation)}</span>
-                <span className="text-white/50">beginTriggered</span>
-                <span>{String(beginTriggeredRef.current)}</span>
-              </div>
-              <div>
-                <p className="mb-1 text-white/50">assetsLoaded</p>
-                <div className="grid grid-cols-[auto,1fr] gap-x-2 gap-y-1">
-                  {Object.entries(assetsLoaded).map(([key, value]) => (
-                    <React.Fragment key={key}>
-                      <span className="text-white/50">{key}</span>
-                      <span>{typeof value === 'number' ? value.toFixed(3) : String(value)}</span>
-                    </React.Fragment>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <p className="mb-1 text-white/50">canvasStyle</p>
-                {canvasStyleDebug ? (
-                  <div className="grid grid-cols-[auto,1fr] gap-x-2 gap-y-1">
-                    {Object.entries(canvasStyleDebug).map(([key, value]) => (
-                      <React.Fragment key={key}>
-                        <span className="text-white/50">{key}</span>
-                        <span>{value}</span>
-                      </React.Fragment>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-white/60">No canvas detected</p>
-                )}
               </div>
             </div>
           )}

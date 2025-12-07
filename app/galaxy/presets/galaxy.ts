@@ -9,7 +9,7 @@ export function generateGalaxyGeometry(count: number, extent: number): Float32Ar
     const o = i * 3;
     const theta = Math.acos(1 - 2 * Math.random());
     const phi = 2 * Math.PI * Math.random();
-    let baseRadius = Math.pow(Math.random(), 0.5) * extent; // bias toward center
+    const baseRadius = Math.pow(Math.random(), 0.5) * extent; // bias toward center
     let noise = 0;
     noise += 32 * (Math.random() - 0.5);
     noise += 16 * (Math.random() - 0.5);

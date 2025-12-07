@@ -2,9 +2,10 @@
  * BottomNav Component - Navigation buttons at the bottom of the galaxy view
  * 
  * Features:
- * - 5 circular buttons with glassmorphism design
+ * - 6 circular buttons with glassmorphism design
  * - Double circle (concentric rings) design
  * - Dark theme with glass effect
+ * - Responsive positioning at bottom center
  */
 
 'use client';
@@ -13,11 +14,12 @@ import React from 'react';
 
 interface NavButtonProps {
   initials: string;
+  label: string;
   onClick?: () => void;
   isActive?: boolean;
 }
 
-function NavButton({ initials, onClick }: NavButtonProps) {
+function NavButton({ initials, label, onClick }: NavButtonProps) {
   const hoverTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
 
   const handleMouseEnter = () => {
@@ -59,34 +61,36 @@ function NavButton({ initials, onClick }: NavButtonProps) {
         width: '64px',
         height: '64px',
       }}
-      aria-label={`Navigation: ${initials}`}
+      title={label}
+      aria-label={`Navigate to ${label}`}
     >
-      {/* Outer ring */}
+      {/* Outer ring - Glass effect */}
       <div
-        className="absolute inset-0 rounded-full border-2 border-white/20 transition-all duration-300 group-hover:border-white/40"
+        className="absolute inset-0 rounded-full border border-white/20 transition-all duration-300 group-hover:border-white/50 group-hover:bg-white/10"
         style={{
-          backdropFilter: 'blur(12px)',
-          background: 'rgba(0, 0, 0, 0.01)',
+          backdropFilter: 'blur(8px)',
+          background: 'rgba(255, 255, 255, 0.03)',
+          boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)',
         }}
       />
       
       {/* Inner ring */}
       <div
-        className="absolute rounded-full border-2 border-white/15 transition-all duration-300 group-hover:border-white/30"
+        className="absolute rounded-full border border-white/10 transition-all duration-300 group-hover:border-white/30"
         style={{
           inset: '6px',
-          backdropFilter: 'blur(12px)',
-          background: 'rgba(0, 0, 0, 0.01)',
+          background: 'rgba(0, 0, 0, 0.2)',
         }}
       />
       
       {/* Initials */}
       <span
-        className="relative z-10 font-medium text-white/70 transition-all duration-300 group-hover:text-white/90 group-hover:scale-110"
+        className="relative z-10 font-medium text-white/70 transition-all duration-300 group-hover:text-white group-hover:scale-110"
         style={{
           fontSize: '14px',
           letterSpacing: '0.05em',
           fontFamily: 'system-ui, -apple-system, sans-serif',
+          textShadow: '0 2px 4px rgba(0,0,0,0.5)',
         }}
       >
         {initials}
@@ -103,7 +107,7 @@ export function BottomNav({ onNavigate }: BottomNavProps) {
   const [isVisible, setIsVisible] = React.useState(false);
 
   React.useEffect(() => {
-    // Fade in shortly after intro animation completes
+    // Short delay to allow scene to settle before showing nav
     const timer = setTimeout(() => {
       setIsVisible(true);
     }, 2500);
@@ -122,19 +126,26 @@ export function BottomNav({ onNavigate }: BottomNavProps) {
 
   return (
     <div 
-      className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] pointer-events-auto transition-opacity duration-1000 ease-out"
+      className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] pointer-events-auto transition-all duration-1000 ease-out"
       style={{ 
         opacity: isVisible ? 1 : 0,
-        transform: 'translateX(-50%) translateZ(0)',
-        willChange: isVisible ? 'auto' : 'opacity',
-        backfaceVisibility: 'hidden',
+        transform: isVisible ? 'translateX(-50%) translateZ(0)' : 'translateX(-50%) translateZ(0) translateY(20px)',
       }}
     >
-      <div className="flex items-center gap-6">
+      {/* Glassmorphism Container Bar */}
+      <div
+        className="flex items-center gap-4 px-6 py-3 rounded-full border border-white/10"
+        style={{
+          background: 'rgba(0, 0, 0, 0.2)',
+          backdropFilter: 'blur(16px)',
+          boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.36)',
+        }}
+      >
         {buttons.map((button) => (
           <NavButton
             key={button.initials}
             initials={button.initials}
+            label={button.label}
             onClick={() => {
               console.log(`Navigating to: ${button.station}`);
               if (onNavigate) {

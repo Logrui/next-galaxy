@@ -11,7 +11,7 @@ export function generateDyingStarGeometry(count: number, extent: number): Float3
     const o = i * 3;
     const theta = Math.acos(1 - 2 * Math.random());
     const phi = 2 * Math.PI * Math.random();
-    let baseRadius = Math.pow(Math.random(), 0.5) * extent;
+    const baseRadius = Math.pow(Math.random(), 0.5) * extent;
     let noise = 0;
     noise += 32 * (Math.random() - 0.5);
     noise += 16 * (Math.random() - 0.5);

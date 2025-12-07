@@ -43,7 +43,7 @@ export class LayoutManager {
     // Sort each group by order, then apply stacking offsets
     for (const [_, ids] of groups.entries()) {
       ids.sort((a, b) => (this.layouts.get(a)?.order ?? 0) - (this.layouts.get(b)?.order ?? 0));
-      let accumX = 0;
+      const accumX = 0;
       let accumY = 0;
       for (const id of ids) {
         this.applyLayout(id, accumX, accumY);

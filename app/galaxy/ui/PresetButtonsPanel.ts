@@ -1,5 +1,5 @@
 import { Panel } from './base/Panel';
-import { CAMERA_PRESETS } from '../location_presets';
+import { CAMERA_PRESETS, CameraPreset } from '../location_presets';
 import { CameraAnimator } from '../camera_animator';
 
 /**
@@ -8,10 +8,12 @@ import { CameraAnimator } from '../camera_animator';
 export class PresetButtonsPanel extends Panel {
   private buttons: HTMLButtonElement[] = [];
   private animator: CameraAnimator;
+  private onPresetSelect?: (preset: CameraPreset) => void;
 
-  constructor(container: HTMLElement, animator: CameraAnimator) {
+  constructor(container: HTMLElement, animator: CameraAnimator, onPresetSelect?: (preset: CameraPreset) => void) {
     super(container);
     this.animator = animator;
+    this.onPresetSelect = onPresetSelect;
   }
 
   protected createElement(): HTMLDivElement {
@@ -47,7 +49,13 @@ export class PresetButtonsPanel extends Panel {
     this.buttons.forEach(btn => {
       const clickHandler = () => {
         const idx = parseInt(btn.dataset.preset || '0', 10);
-        this.animator.animateWithStyle(CAMERA_PRESETS[idx], 'smooth');
+        const preset = CAMERA_PRESETS[idx];
+        this.animator.animateWithStyle(preset, 'smooth');
+
+        // Notify listener
+        if (this.onPresetSelect) {
+          this.onPresetSelect(preset);
+        }
       };
       const hoverInHandler = () => { btn.style.background = 'rgba(255,255,255,0.22)'; };
       const hoverOutHandler = () => { btn.style.background = 'rgba(255,255,255,0.1)'; };
@@ -62,8 +70,8 @@ export class PresetButtonsPanel extends Panel {
    * Updates the panel (preset panels generally don't need dynamic updates).
    * @param _data Optional data object (not used).
    */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   update(_data: unknown): void {
     // No-op for this panel type
   }
 }
-
